@@ -23,6 +23,7 @@ import {
   isResidentialPropertySubType,
   isSaleListing,
   matchesFilterSearchOption,
+  matchesLocationSelection,
   matchesPropertyTypeFilter,
   matchesReferenceQuery,
   normalizeHideStatusFilters,
@@ -487,9 +488,22 @@ test('matchesFilterSearchOption matches province and zone options ignoring case 
   assert.equal(matchesFilterSearchOption('València', 'Vale'), true);
   assert.equal(matchesFilterSearchOption('València', 'vale'), true);
   assert.equal(matchesFilterSearchOption('València', 'valencia'), true);
+  assert.equal(matchesFilterSearchOption('València', 'valéncia'), true);
+  assert.equal(matchesFilterSearchOption('València', 'VALENCIA'), true);
   assert.equal(matchesFilterSearchOption('Valencia', 'valència'), true);
   assert.equal(matchesFilterSearchOption('Castellón', 'castellon'), true);
+  assert.equal(matchesFilterSearchOption('Xàtiva', 'xativa'), true);
+  assert.equal(matchesFilterSearchOption('El Pla del Remei', 'pla remei'), true);
   assert.equal(matchesFilterSearchOption('Valencia', '   '), true);
   assert.equal(matchesFilterSearchOption('Alicante', 'vale'), false);
+});
+
+test('matchesLocationSelection ignores case and accent direction for provinces, cities, and neighborhoods', () => {
+  assert.equal(matchesLocationSelection('València', ['Valencia']), true);
+  assert.equal(matchesLocationSelection('Valencia', ['València']), true);
+  assert.equal(matchesLocationSelection('València', ['valéncia']), true);
+  assert.equal(matchesLocationSelection('Castellón', ['castellon']), true);
+  assert.equal(matchesLocationSelection('Alicante', ['Valencia']), false);
+  assert.equal(matchesLocationSelection('Alicante', []), true);
 });
 

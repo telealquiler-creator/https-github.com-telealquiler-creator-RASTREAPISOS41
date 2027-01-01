@@ -31,3 +31,11 @@ test('isAgencySuspectAdvertiser flags corporate names and leaves private owners 
   assert.equal(isAgencySuspectAdvertiser('María'), false);
   assert.equal(isAgencySuspectAdvertiser('Fco'), false);
 });
+
+test('parseNaturalSearchQuery matches cities regardless of accent presence or direction', () => {
+  assert.equal(parseNaturalSearchQuery('piso en valencia').city, 'València');
+  assert.equal(parseNaturalSearchQuery('piso en valéncia').city, 'València');
+  assert.equal(parseNaturalSearchQuery('piso en València').city, 'València');
+  assert.equal(parseNaturalSearchQuery('piso en xativa').city, 'Xàtiva');
+  assert.equal(parseNaturalSearchQuery('piso en gandia').city, 'Gandia');
+});

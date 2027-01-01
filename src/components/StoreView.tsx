@@ -23,7 +23,10 @@ import {
   PropertyListing,
   VerifiedPack,
 } from '../types';
-import { formatRastreaReference } from '../lib/listingFilters';
+import {
+  formatRastreaReference,
+  matchesFilterSearchOption,
+} from '../lib/listingFilters';
 import {
   CartItem,
   STORE_CATALOG_LIST,
@@ -127,16 +130,16 @@ export function StoreView({
   }, []);
 
   const filteredListings = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const list = q
+    const trimmed = query.trim();
+    const list = trimmed
       ? listings.filter((item) => {
-          const ref = formatRastreaReference(item).toLowerCase();
+          const ref = formatRastreaReference(item);
           return (
-            ref.includes(q) ||
-            item.city.toLowerCase().includes(q) ||
-            item.neighborhood.toLowerCase().includes(q) ||
-            item.province.toLowerCase().includes(q) ||
-            item.type.toLowerCase().includes(q)
+            matchesFilterSearchOption(ref, trimmed) ||
+            matchesFilterSearchOption(item.city, trimmed) ||
+            matchesFilterSearchOption(item.neighborhood, trimmed) ||
+            matchesFilterSearchOption(item.province, trimmed) ||
+            matchesFilterSearchOption(item.type, trimmed)
           );
         })
       : listings;

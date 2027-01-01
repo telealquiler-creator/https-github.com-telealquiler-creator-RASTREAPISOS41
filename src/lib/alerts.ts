@@ -7,6 +7,7 @@ import {
   getListingOperationLabel,
   getListingRoomsLabel,
   getListingSubTypeLabel,
+  matchesLocationSelection,
   matchesPropertyTypeFilter,
 } from './listingFilters';
 import { buildSavedFilterSummary } from './savedFilters';
@@ -281,13 +282,22 @@ export function doesListingMatchAlertCriteria(
     return false;
   }
 
-  if (f.provinces.length > 0 && !f.provinces.includes(item.province)) {
+  if (
+    f.provinces.length > 0 &&
+    !matchesLocationSelection(item.province, f.provinces)
+  ) {
     return false;
   }
-  if (f.cities.length > 0 && !f.cities.includes(item.city)) {
+  if (
+    f.cities.length > 0 &&
+    !matchesLocationSelection(item.city, f.cities)
+  ) {
     return false;
   }
-  if (f.neighborhoods.length > 0 && !f.neighborhoods.includes(item.neighborhood)) {
+  if (
+    f.neighborhoods.length > 0 &&
+    !matchesLocationSelection(item.neighborhood, f.neighborhoods)
+  ) {
     return false;
   }
 

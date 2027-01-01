@@ -2289,17 +2289,19 @@ export function filterAgencyAgents(
   agencyId = '',
   partnerAgencies: AgencyPartnerAgency[] = []
 ): AgencyAgent[] {
-  const q = (query || '').trim().toLowerCase();
-  const agencyNameMap = new Map(partnerAgencies.map((a) => [a.id, a.name.toLowerCase()]));
+  const q = normalizeSearchText(query || '');
+  const agencyNameMap = new Map(
+    partnerAgencies.map((a) => [a.id, normalizeSearchText(a.name)])
+  );
   return agents.filter((agent) => {
     if (agencyId && agent.agencyId !== agencyId) return false;
     if (!q) return true;
     const agencyName = agent.agencyId ? agencyNameMap.get(agent.agencyId) || '' : '';
     return (
-      agent.name.toLowerCase().includes(q) ||
-      agent.role.toLowerCase().includes(q) ||
-      agent.email.toLowerCase().includes(q) ||
-      agent.phone.toLowerCase().includes(q) ||
+      normalizeSearchText(agent.name).includes(q) ||
+      normalizeSearchText(agent.role).includes(q) ||
+      normalizeSearchText(agent.email).includes(q) ||
+      normalizeSearchText(agent.phone).includes(q) ||
       agencyName.includes(q)
     );
   });
@@ -2310,16 +2312,16 @@ export function filterPartnerAgencies(
   query: string,
   province = ''
 ): AgencyPartnerAgency[] {
-  const q = (query || '').trim().toLowerCase();
-  const prov = (province || '').trim().toLowerCase();
+  const q = normalizeSearchText(query || '');
+  const prov = normalizeSearchText(province || '');
   return partnerAgencies.filter((pa) => {
-    if (prov && pa.province.trim().toLowerCase() !== prov) return false;
+    if (prov && normalizeSearchText(pa.province) !== prov) return false;
     if (!q) return true;
     return (
-      pa.name.toLowerCase().includes(q) ||
-      pa.city.toLowerCase().includes(q) ||
-      pa.province.toLowerCase().includes(q) ||
-      pa.address.toLowerCase().includes(q)
+      normalizeSearchText(pa.name).includes(q) ||
+      normalizeSearchText(pa.city).includes(q) ||
+      normalizeSearchText(pa.province).includes(q) ||
+      normalizeSearchText(pa.address).includes(q)
     );
   });
 }

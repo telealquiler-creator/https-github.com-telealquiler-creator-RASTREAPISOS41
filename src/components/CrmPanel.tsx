@@ -76,6 +76,7 @@ import {
   getVisibleCrmUsers,
   summarizeVisitAppointments,
 } from '../lib/crm';
+import { matchesFilterSearchOption } from '../lib/listingFilters';
 import { CrmConditionsModal } from './CrmConditionsModal';
 import { CrmCreateUserModal } from './CrmCreateUserModal';
 import { CrmUserDrawer } from './CrmUserDrawer';
@@ -363,8 +364,8 @@ export function CrmPanel({
         if (serviceFilter === 'any_visit' && !vs?.hasVipVisits && !vs?.hasPerAppointment) return false;
       }
       if (q) {
-        const hay = `${u.displayName} ${u.email} ${u.phone} ${u.preferredProvince} ${u.referralCode}`.toLowerCase();
-        if (!hay.includes(q)) return false;
+        const hay = `${u.displayName} ${u.email} ${u.phone} ${u.preferredProvince} ${u.referralCode}`;
+        if (!matchesFilterSearchOption(hay, searchQuery)) return false;
       }
       return true;
     });
@@ -406,8 +407,8 @@ export function CrmPanel({
       if (!visibleUserIds.has(ev.userId)) return false;
       if (historyTypeFilter !== 'all' && ev.type !== historyTypeFilter) return false;
       if (q) {
-        const hay = `${ev.userName} ${ev.userEmail} ${ev.title} ${ev.details || ''}`.toLowerCase();
-        if (!hay.includes(q)) return false;
+        const hay = `${ev.userName} ${ev.userEmail} ${ev.title} ${ev.details || ''}`;
+        if (!matchesFilterSearchOption(hay, historySearch)) return false;
       }
       return true;
     });

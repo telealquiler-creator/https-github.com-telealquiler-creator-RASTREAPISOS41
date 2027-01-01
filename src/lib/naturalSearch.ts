@@ -97,7 +97,7 @@ export function parseNaturalSearchQuery(
   let city: string | null = null;
 
   for (const nb of KNOWN_NEIGHBORHOODS) {
-    if (nb.pattern.test(cleaned)) {
+    if (nb.pattern.test(normalized) || nb.pattern.test(cleaned)) {
       neighborhood = nb.canonical;
       city = nb.city;
       break;
@@ -106,7 +106,7 @@ export function parseNaturalSearchQuery(
 
   if (!city) {
     for (const c of KNOWN_CITIES) {
-      if (c.pattern.test(cleaned)) {
+      if (c.pattern.test(normalized) || c.pattern.test(cleaned)) {
         city = c.canonical;
         break;
       }

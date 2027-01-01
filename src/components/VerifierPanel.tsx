@@ -60,6 +60,7 @@ import {
 import {
   formatRastreaReference,
   getOwnerDisplayName,
+  matchesFilterSearchOption,
   normalizeSafeListingUrl,
 } from '../lib/listingFilters';
 import { GoFullPageGuide } from './ScreenshotListingImporter';
@@ -483,7 +484,7 @@ export function VerifierPanel({
   }, [verifications, isAdmin, currentUserUid]);
 
   const filteredListings = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const trimmed = searchQuery.trim();
     return listings.filter((listing) => {
       const ver = verifications[listing.id];
       if (statusFilter === 'pendiente' && ver) return false;
@@ -494,10 +495,10 @@ export function VerifierPanel({
       ) {
         return false;
       }
-      if (q) {
-        const ref = formatRastreaReference(listing).toLowerCase();
-        const hay = `${ref} ${listing.reference} ${listing.city} ${listing.neighborhood} ${listing.street} ${listing.phoneFull} ${listing.advertiserName} ${listing.portal || ''} ${ver?.portalRef || ''}`.toLowerCase();
-        if (!hay.includes(q)) return false;
+      if (trimmed) {
+        const ref = formatRastreaReference(listing);
+        const hay = `${ref} ${listing.reference} ${listing.city} ${listing.neighborhood} ${listing.province} ${listing.street} ${listing.phoneFull} ${listing.advertiserName} ${listing.portal || ''} ${ver?.portalRef || ''}`;
+        if (!matchesFilterSearchOption(hay, trimmed)) return false;
       }
       return true;
     });

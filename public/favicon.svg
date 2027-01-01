@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="RastreaPisos">
+  <rect width="512" height="512" rx="112" fill="#ffffff"/>
+  <g transform="translate(16,-16)">
+    <!-- Magnifying glass handle matching the RastreaPisos logo mark -->
+    <polygon points="274,344 334,328 378,448 302,468" fill="#0b1b3a"/>
+    <!-- Magnifying glass outer ring -->
+    <circle cx="244" cy="222" r="144" fill="#0b1b3a"/>
+    <!-- Lens inner white background -->
+    <circle cx="244" cy="222" r="98" fill="#ffffff"/>
+    <!-- Coral-red house icon inside the lens -->
+    <path
+      d="M244 148 L174 206 H196 V282 H292 V206 H314 Z"
+      fill="#ef4c3a"
+      stroke="#ef4c3a"
+      stroke-width="6"
+      stroke-linejoin="round"
+    />
+    <!-- White keyhole -->
+    <circle cx="244" cy="226" r="15" fill="#ffffff"/>
+    <polygon points="236,232 252,232 256,262 232,262" fill="#ffffff"/>
+  </g>
+</svg>

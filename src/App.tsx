@@ -115,6 +115,7 @@ import {
   getListingSubTypeLabel,
   isResidentialPropertySubType,
   isSaleListing,
+  matchesLocationSelection,
   matchesPhoneQuery,
   matchesPropertyTypeFilter,
   matchesReferenceQuery,
@@ -3034,7 +3035,7 @@ export default function App() {
     const source =
       draftFilters.provinces.length > 0
         ? catalogListings.filter((p) =>
-            draftFilters.provinces.includes(p.province)
+            matchesLocationSelection(p.province, draftFilters.provinces)
           )
         : catalogListings;
     return Array.from(new Set(source.map((p) => p.city))).sort();
@@ -3044,13 +3045,13 @@ export default function App() {
     const source = catalogListings.filter((p) => {
       if (
         draftFilters.provinces.length > 0 &&
-        !draftFilters.provinces.includes(p.province)
+        !matchesLocationSelection(p.province, draftFilters.provinces)
       ) {
         return false;
       }
       if (
         draftFilters.cities.length > 0 &&
-        !draftFilters.cities.includes(p.city)
+        !matchesLocationSelection(p.city, draftFilters.cities)
       ) {
         return false;
       }
@@ -3226,21 +3227,21 @@ export default function App() {
       if (
         !options?.ignoreProvinces &&
         filters.provinces.length > 0 &&
-        !filters.provinces.includes(item.province)
+        !matchesLocationSelection(item.province, filters.provinces)
       ) {
         return false;
       }
       if (
         !options?.ignoreCities &&
         filters.cities.length > 0 &&
-        !filters.cities.includes(item.city)
+        !matchesLocationSelection(item.city, filters.cities)
       ) {
         return false;
       }
       if (
         !options?.ignoreNeighborhoods &&
         filters.neighborhoods.length > 0 &&
-        !filters.neighborhoods.includes(item.neighborhood)
+        !matchesLocationSelection(item.neighborhood, filters.neighborhoods)
       ) {
         return false;
       }

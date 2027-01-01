@@ -27,6 +27,7 @@ import {
   PROPERTY_TYPE_FILTER_OPTIONS,
   ROOM_FILTER_OPTIONS,
   SALE_PRICE_OPTIONS,
+  matchesFilterSearchOption,
   togglePropertyTypeSelection,
 } from '../lib/listingFilters';
 import { extractFirstName } from '../lib/whatsappTemplates';
@@ -200,8 +201,9 @@ export function PremiumFiltersOnboardingModal({
         : zoneTab === 'cities'
         ? cities
         : neighborhoods;
-    const q = zoneQuery.trim().toLowerCase();
-    const filtered = q ? raw.filter((item) => item.toLowerCase().includes(q)) : raw;
+    const filtered = zoneQuery.trim()
+      ? raw.filter((item) => matchesFilterSearchOption(item, zoneQuery))
+      : raw;
     return filtered.slice(0, 18);
   }, [zoneTab, provinces, cities, neighborhoods, zoneQuery]);
 

@@ -690,13 +690,44 @@ export function stripDiacritics(value: string): string {
 }
 
 /**
- * Case- and accent-insensitive substring matcher used by searchable filter dropdowns
- * so queries like "Vale", "vale", "valencia", or "València" reliably match.
+ * Normalizes a location or search string ignoring case, accents/diacritics
+ * (acute, grave, umlaut, etc.), and extra whitespace.
+ */
+export function normalizeLocationKey(value: string): string {
+  return stripDiacritics(value || '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Returns true when `value` matches any entry in `selected` ignoring case and
+ * diacritics (e.g. "Valencia" matches "València" and vice versa).
+ */
+export function matchesLocationSelection(
+  value: string,
+  selected: ReadonlyArray<string>
+): boolean {
+  if (selected.length === 0) return true;
+  const target = normalizeLocationKey(value);
+  return selected.some((entry) => normalizeLocationKey(entry) === target);
+}
+
+/**
+ * Case- and accent-insensitive matcher used by searchable filter inputs and
+ * dropdowns so natural queries like "Vale", "valencia", "valéncia", or
+ * "València" reliably match regardless of accent direction.
  */
 export function matchesFilterSearchOption(option: string, query: string): boolean {
-  const normalizedQuery = stripDiacritics(query).trim().toLowerCase();
+  const normalizedQuery = normalizeLocationKey(query);
   if (!normalizedQuery) return true;
-  return stripDiacritics(option).toLowerCase().includes(normalizedQuery);
+  const normalizedOption = normalizeLocationKey(option);
+  if (normalizedOption.includes(normalizedQuery)) return true;
+  const tokens = normalizedQuery.split(' ').filter(Boolean);
+  if (tokens.length > 1) {
+    return tokens.every((token) => normalizedOption.includes(token));
+  }
+  return false;
 }
 
 /**
