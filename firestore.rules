@@ -118,7 +118,14 @@ service cloud.firestore {
           'onlyVerified',
           'onlyWhatsAppContactable',
           'onlyOwnerReplies',
-          'ownerRepeatFilter'
+          'ownerRepeatFilter',
+          'photoFilter',
+          'portals',
+          'rooms',
+          'bathrooms',
+          'elevator',
+          'areaRanges',
+          'features'
         ])
         && f.type in ['', 'Habitación', 'Piso', 'Estudio', 'Ático']
         && isValidStringList(f.provinces, 100)
@@ -139,7 +146,14 @@ service cloud.firestore {
         && (!('onlyVerified' in f) || f.onlyVerified is bool)
         && (!('onlyWhatsAppContactable' in f) || f.onlyWhatsAppContactable is bool)
         && (!('onlyOwnerReplies' in f) || f.onlyOwnerReplies is bool)
-        && f.ownerRepeatFilter in ['all', 'unique', 'repeated'];
+        && f.ownerRepeatFilter in ['all', 'unique', 'repeated']
+        && (!('photoFilter' in f) || f.photoFilter in ['all', 'with', 'without'])
+        && (!('portals' in f) || isValidStringList(f.portals, 50))
+        && (!('rooms' in f) || isValidStringList(f.rooms, 20))
+        && (!('bathrooms' in f) || isValidStringList(f.bathrooms, 20))
+        && (!('elevator' in f) || isValidStringList(f.elevator, 10))
+        && (!('areaRanges' in f) || isValidStringList(f.areaRanges, 20))
+        && (!('features' in f) || isValidStringList(f.features, 30));
     }
 
     function isValidUserAccount(data, userId) {
@@ -187,7 +201,7 @@ service cloud.firestore {
         && isValidString(data.preferredProvince, 0, 80)
         && isValidString(data.taxId, 0, 40)
         && isValidString(data.billingAddress, 0, 250)
-        && data.role in ['central', 'distribuidor', 'house-hunter', 'afiliado', 'verificador', 'captador', 'cliente']
+        && data.role in ['central', 'distribuidor', 'house-hunter', 'afiliado', 'verificador', 'captador', 'propietario', 'inmobiliaria', 'cliente']
         && data.plan in ['freemium', 'premium']
         && isValidString(data.invitedBy, 0, 120)
         && isValidFilterState(data.lastFilters)
@@ -330,6 +344,356 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidUserPreferences(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'premiumOnboardingSeen',
+          'contractsChecklistChecked',
+          'contractsChecklistNotes',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'premiumOnboardingSeen',
+          'contractsChecklistChecked',
+          'contractsChecklistNotes',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.premiumOnboardingSeen is bool
+        && data.contractsChecklistChecked is map && data.contractsChecklistChecked.size() <= 300
+        && data.contractsChecklistNotes is map && data.contractsChecklistNotes.size() <= 300
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSavedFilterPreset(data, userId, filterId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'id',
+          'name',
+          'filters',
+          'selectedOperations',
+          'selectedPropertyTypes',
+          'hideNoAnswer',
+          'hideRejected',
+          'nearby',
+          'createdAtText',
+          'updatedAtText',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'id',
+          'name',
+          'filters',
+          'selectedOperations',
+          'selectedPropertyTypes',
+          'hideNoAnswer',
+          'hideRejected',
+          'nearby',
+          'createdAtText',
+          'updatedAtText',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && isValidId(data.id)
+        && data.id == filterId
+        && isValidString(data.name, 1, 80)
+        && isValidFilterState(data.filters)
+        && isValidStringList(data.selectedOperations, 10)
+        && isValidStringList(data.selectedPropertyTypes, 20)
+        && data.hideNoAnswer is bool
+        && data.hideRejected is bool
+        && (
+          data.nearby == null || (
+            data.nearby is map
+            && data.nearby.keys().hasAll(['lat', 'lng', 'radiusKm', 'label'])
+            && data.nearby.keys().hasOnly(['lat', 'lng', 'radiusKm', 'label'])
+            && data.nearby.lat is number && data.nearby.lat >= -90 && data.nearby.lat <= 90
+            && data.nearby.lng is number && data.nearby.lng >= -180 && data.nearby.lng <= 180
+            && data.nearby.radiusKm is number && data.nearby.radiusKm >= 0.5 && data.nearby.radiusKm <= 200
+            && isValidString(data.nearby.label, 1, 120)
+          )
+        )
+        && isValidString(data.createdAtText, 1, 40)
+        && isValidString(data.updatedAtText, 1, 40)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPropertyAlert(data, userId, alertId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'id',
+          'name',
+          'email',
+          'active',
+          'filters',
+          'selectedOperations',
+          'selectedPropertyTypes',
+          'createdAtText',
+          'updatedAtText',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'id',
+          'name',
+          'email',
+          'active',
+          'filters',
+          'selectedOperations',
+          'selectedPropertyTypes',
+          'lastCheckedAt',
+          'lastMatchCount',
+          'createdAtText',
+          'updatedAtText',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && isValidId(data.id)
+        && data.id == alertId
+        && isValidString(data.name, 1, 80)
+        && isValidString(data.email, 0, 200)
+        && data.active is bool
+        && isValidFilterState(data.filters)
+        && isValidStringList(data.selectedOperations, 10)
+        && isValidStringList(data.selectedPropertyTypes, 20)
+        && (!('lastCheckedAt' in data) || isValidString(data.lastCheckedAt, 0, 40))
+        && (!('lastMatchCount' in data) || (data.lastMatchCount is number && data.lastMatchCount >= 0 && data.lastMatchCount <= 1000000))
+        && isValidString(data.createdAtText, 1, 40)
+        && isValidString(data.updatedAtText, 1, 40)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserProcedure(data, userId, procedureId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'id',
+          'templateId',
+          'title',
+          'category',
+          'status',
+          'notes',
+          'steps',
+          'createdAtText',
+          'updatedAtText',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'id',
+          'templateId',
+          'title',
+          'category',
+          'status',
+          'listingRef',
+          'notes',
+          'steps',
+          'createdAtText',
+          'updatedAtText',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && isValidId(data.id)
+        && data.id == procedureId
+        && isValidString(data.templateId, 1, 80)
+        && isValidString(data.title, 1, 160)
+        && data.category in ['alquiler', 'compra', 'financiacion', 'documentacion']
+        && data.status in ['en-curso', 'pendiente', 'completado']
+        && (!('listingRef' in data) || isValidString(data.listingRef, 0, 80))
+        && isValidString(data.notes, 0, 2000)
+        && data.steps is list && data.steps.size() <= 50 && (data.steps.size() == 0 || data.steps[0] is map)
+        && isValidString(data.createdAtText, 1, 40)
+        && isValidString(data.updatedAtText, 1, 40)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidExpediente(data, userId, expedienteId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'id',
+          'name',
+          'operation',
+          'status',
+          'address',
+          'reference',
+          'clientName',
+          'notes',
+          'createdAtText',
+          'updatedAtText',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'id',
+          'name',
+          'operation',
+          'status',
+          'address',
+          'reference',
+          'clientName',
+          'clientPhone',
+          'notes',
+          'createdAtText',
+          'updatedAtText',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && isValidId(data.id)
+        && data.id == expedienteId
+        && isValidString(data.name, 1, 160)
+        && data.operation in ['venta', 'compra', 'alquiler_vivienda', 'alquiler_habitacion', 'hipoteca', 'gestion_agencia', 'otro']
+        && data.status in ['en_curso', 'pendiente_docs', 'firma_proxima', 'cerrado']
+        && isValidString(data.address, 0, 240)
+        && isValidString(data.reference, 0, 80)
+        && isValidString(data.clientName, 0, 120)
+        && (!('clientPhone' in data) || isValidString(data.clientPhone, 0, 40))
+        && isValidString(data.notes, 0, 2000)
+        && isValidString(data.createdAtText, 1, 40)
+        && isValidString(data.updatedAtText, 1, 40)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVaultDocument(data, userId, documentId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'id',
+          'expedienteId',
+          'title',
+          'fileName',
+          'category',
+          'mimeType',
+          'sizeBytes',
+          'tags',
+          'notes',
+          'source',
+          'contentStoredInCloud',
+          'createdAtText',
+          'updatedAtText',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'id',
+          'expedienteId',
+          'title',
+          'fileName',
+          'category',
+          'mimeType',
+          'sizeBytes',
+          'tags',
+          'notes',
+          'source',
+          'templateId',
+          'contentText',
+          'contentStoredInCloud',
+          'createdAtText',
+          'updatedAtText',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && isValidId(data.id)
+        && data.id == documentId
+        && isValidId(data.expedienteId)
+        && isValidString(data.title, 1, 200)
+        && isValidString(data.fileName, 1, 200)
+        && data.category in ['escrituras', 'nota_simple', 'ibi_catastro', 'nominas_solvencia', 'contratos_arras', 'cee_tecnicos', 'comunidad_suministros', 'hipoteca_banca', 'identificacion', 'fianza_pagos', 'impuestos_hacienda', 'otros']
+        && isValidString(data.mimeType, 1, 100)
+        && data.sizeBytes is number && data.sizeBytes >= 0 && data.sizeBytes <= 500000000
+        && isValidStringList(data.tags, 20)
+        && isValidString(data.notes, 0, 2000)
+        && data.source in ['upload', 'generado']
+        && (!('templateId' in data) || isValidString(data.templateId, 0, 80))
+        && (!('contentText' in data) || isValidString(data.contentText, 0, 180000))
+        && data.contentStoredInCloud is bool
+        && isValidString(data.createdAtText, 1, 40)
+        && isValidString(data.updatedAtText, 1, 40)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidContractDraft(data, userId, draftId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'id',
+          'templateId',
+          'title',
+          'values',
+          'updatedAtText',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'id',
+          'templateId',
+          'title',
+          'values',
+          'updatedAtText',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && isValidId(data.id)
+        && data.id == draftId
+        && isValidString(data.templateId, 1, 80)
+        && isValidString(data.title, 1, 160)
+        && data.values is map && data.values.size() <= 120
+        && isValidString(data.updatedAtText, 1, 40)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserTicket(data, userId, ticketId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'id',
+          'code',
+          'subject',
+          'message',
+          'category',
+          'priority',
+          'status',
+          'source',
+          'createdAtText',
+          'updatedAtText',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'id',
+          'code',
+          'subject',
+          'message',
+          'category',
+          'priority',
+          'status',
+          'listingRef',
+          'source',
+          'createdAtText',
+          'updatedAtText',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && isValidId(data.id)
+        && data.id == ticketId
+        && isValidString(data.code, 1, 24)
+        && isValidString(data.subject, 1, 160)
+        && isValidString(data.message, 1, 3000)
+        && data.category in ['soporte', 'anuncio', 'facturacion', 'tramites', 'sugerencia']
+        && data.priority in ['baja', 'media', 'alta']
+        && data.status in ['abierto', 'en-revision', 'resuelto']
+        && (!('listingRef' in data) || isValidString(data.listingRef, 0, 80))
+        && data.source in ['ticket', 'contactar']
+        && isValidString(data.createdAtText, 1, 40)
+        && isValidString(data.updatedAtText, 1, 40)
+        && data.updatedAt is timestamp;
+    }
+
     function isValidScheduledVisit(data, userId, visitId) {
       return data.keys().hasAll([
           'ownerId',
@@ -455,10 +819,10 @@ service cloud.firestore {
 
       allow delete: if isValidId(userId) && isAdmin();
 
-      // ── Subcollection: Listing States & Shopping Cart ──
+      // ── Subcollection: Listing States, Shopping Cart & Preferences ──
       match /state/{stateId} {
         allow get: if isValidId(userId) && isValidId(stateId)
-          && stateId in ['listings', 'cart']
+          && stateId in ['listings', 'cart', 'preferences']
           && (isOwner(userId) || isAdmin());
         allow list: if false;
 
@@ -471,6 +835,10 @@ service cloud.firestore {
               && incoming().updatedAt == request.time) ||
             (stateId == 'cart'
               && isValidUserCart(incoming(), userId)
+              && incoming().updatedAt == request.time) ||
+            (stateId == 'preferences'
+              && isValidUserPreferences(incoming(), userId)
+              && exists(/databases/$(database)/documents/users/$(userId))
               && incoming().updatedAt == request.time)
           );
 
@@ -506,6 +874,10 @@ service cloud.firestore {
               )) ||
             (stateId == 'cart'
               && isValidUserCart(incoming(), userId)
+              && (isOwner(userId) || isAdmin())) ||
+            (stateId == 'preferences'
+              && isValidUserPreferences(incoming(), userId)
+              && exists(/databases/$(database)/documents/users/$(userId))
               && (isOwner(userId) || isAdmin()))
           );
 
@@ -599,6 +971,181 @@ service cloud.firestore {
         allow update: if false;
         allow delete: if isValidId(userId) && isValidId(messageId) && isAdmin();
       }
+
+      // ── Subcollection: Saved Filter Presets ──
+      match /savedFilters/{filterId} {
+        allow get: if isValidId(userId) && isValidId(filterId)
+          && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId)
+          && (isOwner(userId) || isAdmin());
+
+        allow create: if isValidId(userId) && isValidId(filterId)
+          && (isOwner(userId) || isAdmin())
+          && isValidSavedFilterPreset(incoming(), userId, filterId)
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && incoming().updatedAt == request.time;
+
+        allow update: if isValidId(userId) && isValidId(filterId)
+          && (isOwner(userId) || isAdmin())
+          && isValidSavedFilterPreset(incoming(), userId, filterId)
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && incoming().ownerId == existing().ownerId
+          && incoming().id == existing().id
+          && incoming().updatedAt == request.time;
+
+        allow delete: if isValidId(userId) && isValidId(filterId)
+          && (isOwner(userId) || isAdmin());
+      }
+
+      // ── Subcollection: Property Search Alerts ──
+      match /alerts/{alertId} {
+        allow get: if isValidId(userId) && isValidId(alertId)
+          && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId)
+          && (isOwner(userId) || isAdmin());
+
+        allow create: if isValidId(userId) && isValidId(alertId)
+          && (isOwner(userId) || isAdmin())
+          && isValidPropertyAlert(incoming(), userId, alertId)
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && incoming().updatedAt == request.time;
+
+        allow update: if isValidId(userId) && isValidId(alertId)
+          && (isOwner(userId) || isAdmin())
+          && isValidPropertyAlert(incoming(), userId, alertId)
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && incoming().ownerId == existing().ownerId
+          && incoming().id == existing().id
+          && incoming().updatedAt == request.time;
+
+        allow delete: if isValidId(userId) && isValidId(alertId)
+          && (isOwner(userId) || isAdmin());
+      }
+
+      // ── Subcollection: Real Estate Procedures (Trámites) ──
+      match /procedures/{procedureId} {
+        allow get: if isValidId(userId) && isValidId(procedureId)
+          && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId)
+          && (isOwner(userId) || isAdmin());
+
+        allow create: if isValidId(userId) && isValidId(procedureId)
+          && (isOwner(userId) || isAdmin())
+          && isValidUserProcedure(incoming(), userId, procedureId)
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && incoming().updatedAt == request.time;
+
+        allow update: if isValidId(userId) && isValidId(procedureId)
+          && (isOwner(userId) || isAdmin())
+          && isValidUserProcedure(incoming(), userId, procedureId)
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && incoming().ownerId == existing().ownerId
+          && incoming().id == existing().id
+          && incoming().updatedAt == request.time;
+
+        allow delete: if isValidId(userId) && isValidId(procedureId)
+          && (isOwner(userId) || isAdmin());
+      }
+
+      // ── Subcollection: Contract Expedientes ──
+      match /expedientes/{expedienteId} {
+        allow get: if isValidId(userId) && isValidId(expedienteId)
+          && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId)
+          && (isOwner(userId) || isAdmin());
+
+        allow create: if isValidId(userId) && isValidId(expedienteId)
+          && (isOwner(userId) || isAdmin())
+          && isValidExpediente(incoming(), userId, expedienteId)
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && incoming().updatedAt == request.time;
+
+        allow update: if isValidId(userId) && isValidId(expedienteId)
+          && (isOwner(userId) || isAdmin())
+          && isValidExpediente(incoming(), userId, expedienteId)
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && incoming().ownerId == existing().ownerId
+          && incoming().id == existing().id
+          && incoming().updatedAt == request.time;
+
+        allow delete: if isValidId(userId) && isValidId(expedienteId)
+          && (isOwner(userId) || isAdmin());
+      }
+
+      // ── Subcollection: Vault Documents & Generated HTML Contracts ──
+      match /documents/{documentId} {
+        allow get: if isValidId(userId) && isValidId(documentId)
+          && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId)
+          && (isOwner(userId) || isAdmin());
+
+        allow create: if isValidId(userId) && isValidId(documentId)
+          && (isOwner(userId) || isAdmin())
+          && isValidVaultDocument(incoming(), userId, documentId)
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && incoming().updatedAt == request.time;
+
+        allow update: if isValidId(userId) && isValidId(documentId)
+          && (isOwner(userId) || isAdmin())
+          && isValidVaultDocument(incoming(), userId, documentId)
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && incoming().ownerId == existing().ownerId
+          && incoming().id == existing().id
+          && incoming().updatedAt == request.time;
+
+        allow delete: if isValidId(userId) && isValidId(documentId)
+          && (isOwner(userId) || isAdmin());
+      }
+
+      // ── Subcollection: Contract Generator Drafts ──
+      match /contractDrafts/{draftId} {
+        allow get: if isValidId(userId) && isValidId(draftId)
+          && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId)
+          && (isOwner(userId) || isAdmin());
+
+        allow create: if isValidId(userId) && isValidId(draftId)
+          && (isOwner(userId) || isAdmin())
+          && isValidContractDraft(incoming(), userId, draftId)
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && incoming().updatedAt == request.time;
+
+        allow update: if isValidId(userId) && isValidId(draftId)
+          && (isOwner(userId) || isAdmin())
+          && isValidContractDraft(incoming(), userId, draftId)
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && incoming().ownerId == existing().ownerId
+          && incoming().id == existing().id
+          && incoming().updatedAt == request.time;
+
+        allow delete: if isValidId(userId) && isValidId(draftId)
+          && (isOwner(userId) || isAdmin());
+      }
+
+      // ── Subcollection: Support Tickets ──
+      match /tickets/{ticketId} {
+        allow get: if isValidId(userId) && isValidId(ticketId)
+          && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId)
+          && (isOwner(userId) || isAdmin());
+
+        allow create: if isValidId(userId) && isValidId(ticketId)
+          && (isOwner(userId) || isAdmin())
+          && isValidUserTicket(incoming(), userId, ticketId)
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && incoming().updatedAt == request.time;
+
+        allow update: if isValidId(userId) && isValidId(ticketId)
+          && (isOwner(userId) || isAdmin())
+          && isValidUserTicket(incoming(), userId, ticketId)
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && incoming().ownerId == existing().ownerId
+          && incoming().id == existing().id
+          && incoming().updatedAt == request.time;
+
+        allow delete: if isValidId(userId) && isValidId(ticketId)
+          && (isOwner(userId) || isAdmin());
+      }
     }
 
     // ─── CRM Validation Helpers ───────────────────────────────────────────
@@ -690,7 +1237,7 @@ service cloud.firestore {
         && (!('preferredProvince' in data) || isValidString(data.preferredProvince, 0, 80))
         && (!('taxId' in data) || isValidString(data.taxId, 0, 40))
         && (!('billingAddress' in data) || isValidString(data.billingAddress, 0, 250))
-        && data.role in ['central', 'distribuidor', 'house-hunter', 'afiliado', 'verificador', 'captador', 'cliente']
+        && data.role in ['central', 'distribuidor', 'house-hunter', 'afiliado', 'verificador', 'captador', 'propietario', 'inmobiliaria', 'cliente']
         && data.plan in ['freemium', 'premium']
         && data.status in ['activo', 'inactivo', 'suspendido']
         && isValidString(data.parentId, 0, 128)

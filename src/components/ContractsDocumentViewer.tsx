@@ -70,12 +70,19 @@ export function ContractsDocumentViewer({
 
     void loadVaultBlob(doc.id).then(async (loaded) => {
       if (!active) return;
-      if (!loaded) {
+      const effectiveBlob =
+        loaded ||
+        (typeof doc.contentText === 'string' && doc.contentText.length > 0
+          ? new Blob([doc.contentText], {
+              type: doc.mimeType || 'text/html;charset=utf-8',
+            })
+          : null);
+      if (!effectiveBlob) {
         setLoading(false);
         return;
       }
-      setBlob(loaded);
-      createdUrl = URL.createObjectURL(loaded);
+      setBlob(effectiveBlob);
+      createdUrl = URL.createObjectURL(effectiveBlob);
       setObjectUrl(createdUrl);
 
       const isTextLike =
@@ -83,11 +90,15 @@ export function ContractsDocumentViewer({
         doc.mimeType === 'application/json' ||
         /\.(txt|md|csv|html|htm)$/i.test(doc.fileName);
       if (isTextLike) {
-        try {
-          const text = await loaded.text();
-          if (active) setTextContent(text);
-        } catch {
-          // leave null
+        if (typeof doc.contentText === 'string' && doc.contentText.length > 0 && !loaded) {
+          if (active) setTextContent(doc.contentText);
+        } else {
+          try {
+            const text = await effectiveBlob.text();
+            if (active) setTextContent(text);
+          } catch {
+            // leave null
+          }
         }
       }
       if (active) setLoading(false);
@@ -97,7 +108,7 @@ export function ContractsDocumentViewer({
       active = false;
       if (createdUrl) URL.revokeObjectURL(createdUrl);
     };
-  }, [doc.id, doc.mimeType, doc.fileName]);
+  }, [doc.id, doc.mimeType, doc.fileName, doc.contentText]);
 
   const isImage = doc.mimeType.startsWith('image/');
   const isPdf = doc.mimeType === 'application/pdf' || /\.pdf$/i.test(doc.fileName);

@@ -149,6 +149,10 @@ export interface VaultDocumentMeta {
   notes: string;
   source: 'upload' | 'generado';
   templateId?: ContractTemplateId;
+  /** Optional inline text content synced to Firestore for generated HTML / small text files. */
+  contentText?: string;
+  /** True when the document content itself is persisted in Firestore (otherwise only metadata is synced). */
+  contentStoredInCloud?: boolean;
   createdAt: string;
   updatedAt: string;
 }

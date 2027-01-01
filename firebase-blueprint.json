@@ -54,7 +54,7 @@
         "role": {
           "type": "string",
           "description": "Account role inside the RastreaPisos hierarchy.",
-          "enum": ["central", "distribuidor", "house-hunter", "afiliado", "verificador", "cliente"]
+          "enum": ["central", "distribuidor", "house-hunter", "afiliado", "verificador", "captador", "propietario", "inmobiliaria", "cliente"]
         },
         "plan": {
           "type": "string",
@@ -768,7 +768,35 @@
     },
     "/users/{userId}/state/{stateId}": {
       "schema": { "$ref": "#/entities/UserListingsState" },
-      "description": "Private listing states ('listings') and shopping cart ('cart') per authenticated user."
+      "description": "Private listing states ('listings'), shopping cart ('cart'), and preferences/checklists ('preferences') per authenticated user."
+    },
+    "/users/{userId}/savedFilters/{filterId}": {
+      "schema": { "title": "SavedFilterPreset", "type": "object" },
+      "description": "User saved search filter presets keyed by Firebase Auth UID."
+    },
+    "/users/{userId}/alerts/{alertId}": {
+      "schema": { "title": "PropertyAlert", "type": "object" },
+      "description": "User property search alerts keyed by Firebase Auth UID."
+    },
+    "/users/{userId}/procedures/{procedureId}": {
+      "schema": { "title": "UserProcedureRecord", "type": "object" },
+      "description": "User real estate procedures (trámites) keyed by Firebase Auth UID."
+    },
+    "/users/{userId}/expedientes/{expedienteId}": {
+      "schema": { "title": "ExpedienteRecord", "type": "object" },
+      "description": "User contract and property document dossiers (expedientes) keyed by Firebase Auth UID."
+    },
+    "/users/{userId}/documents/{documentId}": {
+      "schema": { "title": "VaultDocumentMeta", "type": "object" },
+      "description": "User archived document metadata and optional inline text content (<= 180 KB) for generated contracts/text files keyed by Firebase Auth UID."
+    },
+    "/users/{userId}/contractDrafts/{draftId}": {
+      "schema": { "title": "ContractsDraftRecord", "type": "object" },
+      "description": "User contract generator drafts keyed by Firebase Auth UID."
+    },
+    "/users/{userId}/tickets/{ticketId}": {
+      "schema": { "title": "SupportTicketItem", "type": "object" },
+      "description": "User support tickets keyed by Firebase Auth UID."
     },
     "/users/{userId}/visits/{visitId}": {
       "schema": { "$ref": "#/entities/ScheduledVisit" },

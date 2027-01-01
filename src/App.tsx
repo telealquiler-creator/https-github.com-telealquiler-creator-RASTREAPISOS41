@@ -80,6 +80,23 @@ import {
   syncRestoredBackupToFirestore,
 } from './lib/firestore';
 import {
+  deleteAlertFromFirestore,
+  deleteProcedureFromFirestore,
+  deleteSavedFilterFromFirestore,
+  deleteTicketFromFirestore,
+  diffRecordsById,
+  loadAlertsFromFirestore,
+  loadProceduresFromFirestore,
+  loadSavedFiltersFromFirestore,
+  loadTicketsFromFirestore,
+  loadUserPreferencesFromFirestore,
+  saveAlertToFirestore,
+  saveProcedureToFirestore,
+  saveSavedFilterToFirestore,
+  saveTicketToFirestore,
+  saveUserPreferencesToFirestore,
+} from './lib/userCloudSync';
+import {
   ADMIN_CONTACT_EMAIL,
   ADMIN_EMAILS,
   DEFAULT_FILTERS,
@@ -2656,6 +2673,7 @@ export default function App() {
   const listingsSyncTimerRef = useRef<number | null>(null);
   const pendingProfileSyncRef = useRef<UserAccountData | null>(null);
   const pendingListingsSyncRef = useRef<UserAccountData | null>(null);
+  const hydratingUidRef = useRef<Set<string>>(new Set());
 
   const flushCloudTimers = () => {
     if (profileSyncTimerRef.current !== null) {
@@ -2710,6 +2728,9 @@ export default function App() {
   ) => {
     if (signedInUser.provider === 'local') return;
     const userKey = signedInUser.uid || signedInUser.email;
+    if (!signedInUser.uid) return;
+    if (hydratingUidRef.current.has(signedInUser.uid)) return;
+    hydratingUidRef.current.add(signedInUser.uid);
     const enrichedFallback: UserAccountData = {
       ...localFallback,
       noAnswer:
@@ -2779,24 +2800,80 @@ export default function App() {
         saveHideRejected(userKey, nextHideRejected);
       }
 
-      const [cloudVisits, cloudCart] = await Promise.all([
+      const [
+        visitsRes,
+        cartRes,
+        savedFiltersRes,
+        alertsRes,
+        proceduresRes,
+        ticketsRes,
+        preferencesRes,
+      ] = await Promise.allSettled([
         loadScheduledVisitsFromFirestore(
           signedInUser.uid,
           loadScheduledVisits(signedInUser.uid)
-        ).catch(() => null),
+        ),
         loadCartFromFirestore(
           signedInUser.uid,
           loadCart(signedInUser.uid)
-        ).catch(() => null),
+        ),
+        loadSavedFiltersFromFirestore(
+          signedInUser.uid,
+          cloudData.savedFilters ?? enrichedFallback.savedFilters ?? []
+        ),
+        loadAlertsFromFirestore(
+          signedInUser.uid,
+          loadUserAlerts(signedInUser.uid)
+        ),
+        loadProceduresFromFirestore(
+          signedInUser.uid,
+          loadUserProcedures(signedInUser.uid)
+        ),
+        loadTicketsFromFirestore(
+          signedInUser.uid,
+          loadLocalTickets(signedInUser.uid)
+        ),
+        loadUserPreferencesFromFirestore(signedInUser.uid, {
+          premiumOnboardingSeen: hasSeenPremiumFiltersOnboarding(signedInUser.uid),
+        }),
       ]);
-      if (cloudVisits) {
-        setVisits(cloudVisits);
+      if (visitsRes.status === 'fulfilled' && visitsRes.value) {
+        setVisits(visitsRes.value);
       }
-      if (cloudCart) {
-        setCart(cloudCart);
+      if (cartRes.status === 'fulfilled' && cartRes.value) {
+        setCart(cartRes.value);
+      }
+      if (savedFiltersRes.status === 'fulfilled') {
+        const syncedFilters = savedFiltersRes.value;
+        setAccountData((prev) => {
+          if (!prev) return prev;
+          const updated: UserAccountData = {
+            ...prev,
+            savedFilters: syncedFilters,
+          };
+          saveUserAccountData(updated);
+          return updated;
+        });
+      }
+      if (alertsRes.status === 'fulfilled') {
+        setUserAlerts(alertsRes.value);
+      }
+      if (proceduresRes.status === 'fulfilled') {
+        setUserProcedures(proceduresRes.value);
+      }
+      if (ticketsRes.status === 'fulfilled') {
+        setLocalTickets(ticketsRes.value);
+      }
+      if (
+        preferencesRes.status === 'fulfilled' &&
+        preferencesRes.value.premiumOnboardingSeen
+      ) {
+        markPremiumFiltersOnboardingSeen(signedInUser.uid);
       }
     } catch {
       // Structured error already logged inside handleFirestoreError; keep local cache visible.
+    } finally {
+      hydratingUidRef.current.delete(signedInUser.uid);
     }
   };
 
@@ -5371,6 +5448,9 @@ export default function App() {
       ...prev,
       savedFilters: [preset, ...(prev.savedFilters ?? [])],
     }));
+    if (user && user.provider !== 'local') {
+      void saveSavedFilterToFirestore(user.uid, preset).catch(() => {});
+    }
     showToast({
       message: `Filtro «${preset.name}» guardado en Mis filtros preferidos.`,
       actionLabel: 'Ver',
@@ -5472,6 +5552,9 @@ export default function App() {
     });
     const next = saveUserAlerts(alertsUserKey, [newAlert, ...userAlerts]);
     setUserAlerts(next);
+    if (user && user.provider !== 'local') {
+      void saveAlertToFirestore(user.uid, newAlert).catch(() => {});
+    }
     showToast({
       message: `Alerta «${newAlert.name}» guardada en Mis alertas.`,
       actionLabel: 'Ver alertas',
@@ -5480,15 +5563,23 @@ export default function App() {
   };
 
   const handleToggleAlertActive = (alertId: string) => {
+    let toggledAlert: PropertyAlert | null = null;
     const next = saveUserAlerts(
       alertsUserKey,
-      userAlerts.map((a) =>
-        a.id === alertId
-          ? { ...a, active: !a.active, updatedAt: new Date().toISOString() }
-          : a
-      )
+      userAlerts.map((a) => {
+        if (a.id !== alertId) return a;
+        toggledAlert = {
+          ...a,
+          active: !a.active,
+          updatedAt: new Date().toISOString(),
+        };
+        return toggledAlert;
+      })
     );
     setUserAlerts(next);
+    if (toggledAlert && user && user.provider !== 'local') {
+      void saveAlertToFirestore(user.uid, toggledAlert).catch(() => {});
+    }
   };
 
   const handleDeleteAlert = (alertId: string) => {
@@ -5497,6 +5588,9 @@ export default function App() {
       userAlerts.filter((a) => a.id !== alertId)
     );
     setUserAlerts(next);
+    if (user && user.provider !== 'local') {
+      void deleteAlertFromFirestore(user.uid, alertId).catch(() => {});
+    }
     showToast({ message: 'Alerta eliminada.' });
   };
 
@@ -5523,7 +5617,14 @@ export default function App() {
   }) => {
     const wasPreview = Boolean(previewOnboardingRestoreRef.current?.isPreview);
     previewOnboardingRestoreRef.current = null;
-    if (user?.uid && !wasPreview) markPremiumFiltersOnboardingSeen(user.uid);
+    if (user?.uid && !wasPreview) {
+      markPremiumFiltersOnboardingSeen(user.uid);
+      if (user.provider !== 'local') {
+        void saveUserPreferencesToFirestore(user.uid, {
+          premiumOnboardingSeen: true,
+        }).catch(() => {});
+      }
+    }
     const syncedType: FilterState['type'] =
       payload.selectedPropertyTypes.length === 1 &&
       (payload.selectedPropertyTypes[0] === 'Habitación' ||
@@ -5554,6 +5655,9 @@ export default function App() {
         savedFilters: [savedPreset, ...(prev.savedFilters ?? [])],
         lastFilters: nextFilters,
       }));
+      if (user && user.provider !== 'local') {
+        void saveSavedFilterToFirestore(user.uid, savedPreset).catch(() => {});
+      }
     }
     setDraftFilters(nextFilters);
     setAppliedFilters(nextFilters);
@@ -5615,19 +5719,33 @@ export default function App() {
       setDraftHideNoAnswer(snapshot.hideNoAnswer);
       setDraftHideRejected(snapshot.hideRejected);
     }
-    if (user?.uid && !previewRestore?.isPreview) markPremiumFiltersOnboardingSeen(user.uid);
+    if (user?.uid && !previewRestore?.isPreview) {
+      markPremiumFiltersOnboardingSeen(user.uid);
+      if (user.provider !== 'local') {
+        void saveUserPreferencesToFirestore(user.uid, {
+          premiumOnboardingSeen: true,
+        }).catch(() => {});
+      }
+    }
     setPremiumOnboardingOpen(false);
   };
 
   const handleRenameSavedFilter = (id: string, nextName: string) => {
+    const existing = (accountData?.savedFilters ?? []).find((item) => item.id === id);
+    const renamed = existing
+      ? { ...existing, name: nextName, updatedAt: new Date().toISOString() }
+      : null;
     updateAccountData((prev) => ({
       ...prev,
       savedFilters: (prev.savedFilters ?? []).map((item) =>
         item.id === id
-          ? { ...item, name: nextName, updatedAt: new Date().toISOString() }
+          ? renamed ?? { ...item, name: nextName, updatedAt: new Date().toISOString() }
           : item
       ),
     }));
+    if (renamed && user && user.provider !== 'local') {
+      void saveSavedFilterToFirestore(user.uid, renamed).catch(() => {});
+    }
     showToast({ message: 'Nombre del filtro actualizado.' });
   };
 
@@ -5636,6 +5754,9 @@ export default function App() {
       ...prev,
       savedFilters: (prev.savedFilters ?? []).filter((item) => item.id !== id),
     }));
+    if (user && user.provider !== 'local') {
+      void deleteSavedFilterFromFirestore(user.uid, id).catch(() => {});
+    }
     showToast({ message: 'Filtro eliminado de Mis filtros preferidos.' });
   };
 
@@ -7184,7 +7305,19 @@ export default function App() {
           <RealEstateProceduresView
             userId={tourUserId}
             records={userProcedures}
-            onChangeRecords={setUserProcedures}
+            onChangeRecords={(next) => {
+              const prev = userProcedures;
+              setUserProcedures(next);
+              if (user && user.provider !== 'local') {
+                const { upserted, deletedIds } = diffRecordsById(prev, next);
+                for (const rec of upserted) {
+                  void saveProcedureToFirestore(user.uid, rec).catch(() => {});
+                }
+                for (const id of deletedIds) {
+                  void deleteProcedureFromFirestore(user.uid, id).catch(() => {});
+                }
+              }
+            }}
             legalAiEnabled={legalAiEnabled}
             onNavigate={(view) => {
               setCurrentView(view);
@@ -7203,6 +7336,7 @@ export default function App() {
         ) : currentView === 'contratos' ? (
           <ContractsView
             userId={tourUserId}
+            isCloudUser={Boolean(user && user.provider !== 'local')}
             listings={unifiedCatalogListings}
             onBackToAccount={() => {
               setCurrentView('mi-cuenta');
@@ -7282,7 +7416,19 @@ export default function App() {
             userId={tourUserId}
             userEmail={user?.email ?? accountData?.profile.email ?? null}
             localTickets={localTickets}
-            onChangeLocalTickets={setLocalTickets}
+            onChangeLocalTickets={(next) => {
+              const prev = localTickets;
+              setLocalTickets(next);
+              if (user && user.provider !== 'local') {
+                const { upserted, deletedIds } = diffRecordsById(prev, next);
+                for (const tkt of upserted) {
+                  void saveTicketToFirestore(user.uid, tkt).catch(() => {});
+                }
+                for (const id of deletedIds) {
+                  void deleteTicketFromFirestore(user.uid, id).catch(() => {});
+                }
+              }
+            }}
             supportMessages={accountData?.supportMessages ?? []}
             onNavigate={(view) => {
               setCurrentView(view);

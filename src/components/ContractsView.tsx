@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
@@ -31,6 +31,16 @@ import {
   type ContractsWorkspaceState,
 } from '../lib/contractsStorage';
 import { deleteVaultBlob, saveVaultBlob } from '../lib/contractsIdb';
+import {
+  deleteDocumentFromFirestore,
+  deleteExpedienteFromFirestore,
+  isTextLikeDocument,
+  loadContractsWorkspaceFromFirestore,
+  MAX_INLINE_DOC_TEXT_CHARS,
+  saveDocumentToFirestore,
+  saveExpedienteToFirestore,
+  saveUserPreferencesToFirestore,
+} from '../lib/userCloudSync';
 import { ContractsGeneratorTab } from './ContractsGeneratorTab';
 import { ContractsExpedientesTab } from './ContractsExpedientesTab';
 import { ContractsChecklistsTab } from './ContractsChecklistsTab';
@@ -39,6 +49,7 @@ import { ContractsDocumentViewer } from './ContractsDocumentViewer';
 
 interface ContractsViewProps {
   userId: string;
+  isCloudUser?: boolean;
   listings: PropertyListing[];
   onBackToAccount: () => void;
   onBackToSearch: () => void;
@@ -53,6 +64,7 @@ const TABS: Array<{ id: ContractTabId; label: string; icon: typeof FileSignature
 
 export function ContractsView({
   userId,
+  isCloudUser = false,
   listings,
   onBackToAccount,
   onBackToSearch,
@@ -64,10 +76,61 @@ export function ContractsView({
     loadContractsWorkspace(userId)
   );
   const [viewerDocId, setViewerDocId] = useState<string | null>(null);
+  const checklistTimerRef = useRef<number | null>(null);
+  const pendingChecklistRef = useRef<{
+    checked: Record<string, boolean>;
+    notes: Record<string, string>;
+  } | null>(null);
+
+  const canSyncCloud = Boolean(isCloudUser && userId && userId !== 'guest' && !userId.startsWith('local:'));
 
   useEffect(() => {
-    setWorkspace(loadContractsWorkspace(userId));
-  }, [userId]);
+    const local = loadContractsWorkspace(userId);
+    setWorkspace(local);
+    if (!canSyncCloud) return;
+    let active = true;
+    void loadContractsWorkspaceFromFirestore(userId, local)
+      .then((cloud) => {
+        if (active) setWorkspace(cloud);
+      })
+      .catch(() => {
+        // Keep local cache visible if cloud fetch fails
+      });
+    return () => {
+      active = false;
+    };
+  }, [userId, canSyncCloud]);
+
+  useEffect(() => {
+    return () => {
+      if (checklistTimerRef.current !== null) {
+        window.clearTimeout(checklistTimerRef.current);
+        checklistTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const scheduleChecklistCloudSync = (
+    checked: Record<string, boolean>,
+    notes: Record<string, string>
+  ) => {
+    if (!canSyncCloud) return;
+    pendingChecklistRef.current = { checked, notes };
+    if (checklistTimerRef.current !== null) {
+      window.clearTimeout(checklistTimerRef.current);
+    }
+    checklistTimerRef.current = window.setTimeout(() => {
+      checklistTimerRef.current = null;
+      const pending = pendingChecklistRef.current;
+      pendingChecklistRef.current = null;
+      if (pending) {
+        void saveUserPreferencesToFirestore(userId, {
+          contractsChecklistChecked: pending.checked,
+          contractsChecklistNotes: pending.notes,
+        }).catch(() => {});
+      }
+    }, 1000);
+  };
 
   const commit = (updater: (prev: ContractsWorkspaceState) => ContractsWorkspaceState) => {
     setWorkspace((prev) => {
@@ -103,17 +166,26 @@ export function ContractsView({
       ...prev,
       expedientes: [record, ...prev.expedientes],
     }));
+    if (canSyncCloud) {
+      void saveExpedienteToFirestore(userId, record).catch(() => {});
+    }
     return record;
   };
 
   const handleUpdateExpediente = (id: string, patch: Partial<ExpedienteRecord>) => {
     const now = new Date().toISOString();
+    let updatedRecord: ExpedienteRecord | null = null;
     commit((prev) => ({
       ...prev,
-      expedientes: prev.expedientes.map((ex) =>
-        ex.id === id ? { ...ex, ...patch, updatedAt: now } : ex
-      ),
+      expedientes: prev.expedientes.map((ex) => {
+        if (ex.id !== id) return ex;
+        updatedRecord = { ...ex, ...patch, updatedAt: now };
+        return updatedRecord;
+      }),
     }));
+    if (canSyncCloud && updatedRecord) {
+      void saveExpedienteToFirestore(userId, updatedRecord).catch(() => {});
+    }
   };
 
   const handleDeleteExpediente = (id: string) => {
@@ -126,6 +198,13 @@ export function ContractsView({
       expedientes: prev.expedientes.filter((ex) => ex.id !== id),
       documents: prev.documents.filter((d) => d.expedienteId !== id),
     }));
+    if (canSyncCloud) {
+      void deleteExpedienteFromFirestore(
+        userId,
+        id,
+        docsToDelete.map((d) => d.id)
+      ).catch(() => {});
+    }
     if (viewerDocId && docsToDelete.some((d) => d.id === viewerDocId)) {
       setViewerDocId(null);
     }
@@ -152,29 +231,55 @@ export function ContractsView({
         categoryOverride && categoryOverride !== 'auto'
           ? categoryOverride
           : suggestDocumentCategory(file.name);
+      const mimeType = file.type || 'application/octet-stream';
+      let contentText: string | undefined;
+      if (isTextLikeDocument(mimeType, file.name) && file.size <= MAX_INLINE_DOC_TEXT_CHARS) {
+        try {
+          const text = await file.text();
+          if (text.length <= MAX_INLINE_DOC_TEXT_CHARS) {
+            contentText = text;
+          }
+        } catch {
+          // leave metadata-only
+        }
+      }
       newMetas.push({
         id,
         expedienteId,
         title: file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' '),
         fileName: file.name,
         category,
-        mimeType: file.type || 'application/octet-stream',
+        mimeType,
         sizeBytes: file.size,
         tags,
         notes: '',
         source: 'upload',
+        ...(contentText !== undefined
+          ? { contentText, contentStoredInCloud: true }
+          : { contentStoredInCloud: false }),
         createdAt: now,
         updatedAt: now,
       });
     }
 
+    let touchedExp: ExpedienteRecord | null = null;
     commit((prev) => ({
       ...prev,
       documents: [...newMetas, ...prev.documents],
-      expedientes: prev.expedientes.map((ex) =>
-        ex.id === expedienteId ? { ...ex, updatedAt: now } : ex
-      ),
+      expedientes: prev.expedientes.map((ex) => {
+        if (ex.id !== expedienteId) return ex;
+        touchedExp = { ...ex, updatedAt: now };
+        return touchedExp;
+      }),
     }));
+    if (canSyncCloud) {
+      for (const meta of newMetas) {
+        void saveDocumentToFirestore(userId, meta).catch(() => {});
+      }
+      if (touchedExp) {
+        void saveExpedienteToFirestore(userId, touchedExp).catch(() => {});
+      }
+    }
   };
 
   const handleSaveGeneratedToExpediente = async ({
@@ -215,6 +320,7 @@ export function ContractsView({
     const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
     await saveVaultBlob(docId, blob);
 
+    const canInlineHtml = htmlContent.length <= MAX_INLINE_DOC_TEXT_CHARS;
     const newDoc: VaultDocumentMeta = {
       id: docId,
       expedienteId: targetId,
@@ -227,19 +333,31 @@ export function ContractsView({
       notes: `Base legal: ${meta.legalBasis}`,
       source: 'generado',
       templateId,
+      ...(canInlineHtml
+        ? { contentText: htmlContent, contentStoredInCloud: true }
+        : { contentStoredInCloud: false }),
       createdAt: now,
       updatedAt: now,
     };
 
+    let touchedExp: ExpedienteRecord | null = extraExpediente;
     commit((prev) => ({
       ...prev,
       expedientes: extraExpediente
         ? [extraExpediente, ...prev.expedientes]
-        : prev.expedientes.map((ex) =>
-            ex.id === targetId ? { ...ex, updatedAt: now } : ex
-          ),
+        : prev.expedientes.map((ex) => {
+            if (ex.id !== targetId) return ex;
+            touchedExp = { ...ex, updatedAt: now };
+            return touchedExp;
+          }),
       documents: [newDoc, ...prev.documents],
     }));
+    if (canSyncCloud) {
+      if (touchedExp) {
+        void saveExpedienteToFirestore(userId, touchedExp).catch(() => {});
+      }
+      void saveDocumentToFirestore(userId, newDoc).catch(() => {});
+    }
   };
 
   const handleUpdateDocMeta = (
@@ -247,12 +365,18 @@ export function ContractsView({
     patch: Partial<Pick<VaultDocumentMeta, 'title' | 'category' | 'expedienteId' | 'notes' | 'tags'>>
   ) => {
     const now = new Date().toISOString();
+    let updatedDoc: VaultDocumentMeta | null = null;
     commit((prev) => ({
       ...prev,
-      documents: prev.documents.map((d) =>
-        d.id === id ? { ...d, ...patch, updatedAt: now } : d
-      ),
+      documents: prev.documents.map((d) => {
+        if (d.id !== id) return d;
+        updatedDoc = { ...d, ...patch, updatedAt: now };
+        return updatedDoc;
+      }),
     }));
+    if (canSyncCloud && updatedDoc) {
+      void saveDocumentToFirestore(userId, updatedDoc).catch(() => {});
+    }
   };
 
   const handleDeleteDocument = (id: string) => {
@@ -261,27 +385,38 @@ export function ContractsView({
       ...prev,
       documents: prev.documents.filter((d) => d.id !== id),
     }));
+    if (canSyncCloud) {
+      void deleteDocumentFromFirestore(userId, id).catch(() => {});
+    }
     if (viewerDocId === id) setViewerDocId(null);
   };
 
   const handleToggleChecklist = (itemId: string) => {
-    commit((prev) => ({
-      ...prev,
-      checklistChecked: {
+    commit((prev) => {
+      const nextChecked = {
         ...prev.checklistChecked,
         [itemId]: !prev.checklistChecked[itemId],
-      },
-    }));
+      };
+      scheduleChecklistCloudSync(nextChecked, prev.checklistNotes);
+      return {
+        ...prev,
+        checklistChecked: nextChecked,
+      };
+    });
   };
 
   const handleChangeChecklistNote = (itemId: string, note: string) => {
-    commit((prev) => ({
-      ...prev,
-      checklistNotes: {
+    commit((prev) => {
+      const nextNotes = {
         ...prev.checklistNotes,
         [itemId]: note,
-      },
-    }));
+      };
+      scheduleChecklistCloudSync(prev.checklistChecked, nextNotes);
+      return {
+        ...prev,
+        checklistNotes: nextNotes,
+      };
+    });
   };
 
   const handleResetChecklistGroup = (groupId: ChecklistOperationId) => {
@@ -294,6 +429,7 @@ export function ContractsView({
         delete nextChecked[item.id];
         delete nextNotes[item.id];
       }
+      scheduleChecklistCloudSync(nextChecked, nextNotes);
       return {
         ...prev,
         checklistChecked: nextChecked,
@@ -449,7 +585,7 @@ export function ContractsView({
       <footer className="flex items-start gap-2.5 rounded-xl border border-[#dce3ec] bg-[#f8fafc] px-4 py-3 text-xs text-[#4f6278]">
         <Scale className="mt-0.5 h-4 w-4 shrink-0 text-[#0f2342]" aria-hidden="true" />
         <p className="leading-relaxed">
-          Los modelos y explicaciones del glosario tienen carácter informativo y están actualizados conforme al marco general español (LAU, Ley 12/2023, IRAV INE, Código Civil y LCCI). Los archivos adjuntados a expedientes se almacenan de forma privada en tu navegador (IndexedDB). Antes de firmar operaciones complejas o en zonas tensionadas, revisa el documento con un abogado o gestor inmobiliario colegiado.
+          Los modelos y explicaciones del glosario tienen carácter informativo y están actualizados conforme al marco general español (LAU, Ley 12/2023, IRAV INE, Código Civil y LCCI). Los expedientes, checklists, contratos generados y archivos de texto pequeños se sincronizan en Firestore con tu cuenta de usuario; los adjuntos binarios grandes (PDF/imágenes) conservan sus metadatos en la nube y el archivo original en tu navegador (IndexedDB). Antes de firmar operaciones complejas o en zonas tensionadas, revisa el documento con un abogado o gestor inmobiliario colegiado.
         </p>
       </footer>
 
