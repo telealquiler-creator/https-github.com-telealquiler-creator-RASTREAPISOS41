@@ -1,0 +1,6 @@
+{
+  "name": "RastreaPisos",
+  "description": "Buscador y gestor personal de pisos y habitaciones en alquiler con listas privadas por usuario y copias de seguridad en Google Drive.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

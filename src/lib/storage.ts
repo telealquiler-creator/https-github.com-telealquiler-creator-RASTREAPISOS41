@@ -1,0 +1,280 @@
+import {
+  APP_VERSION,
+  AuthSessionUser,
+  FilterState,
+  UserAccountData,
+  UserPlan,
+  UserRole,
+} from '../types';
+import { normalizeSpanishDate } from './dateFilter';
+import { normalizeHideStatusFilters } from './listingFilters';
+import { normalizeInvoicesForPlan } from './billing';
+import { sanitizeSavedFilters } from './savedFilters';
+
+export const ADMIN_EMAILS = new Set([
+  'telealquiler@gmail.com',
+  'asociacioninmobiliaria2012@gmail.com',
+  'mapasprograma10@gmail.com',
+  'mapaprograma10@gmail.com',
+  'inversimedia@gmail.com',
+  'inmolanum@gmail.com',
+]);
+
+export const ADMIN_CONTACT_EMAIL = 'asociacioninmobiliaria2012@gmail.com';
+
+function isValidRole(value: unknown): value is UserRole {
+  return (
+    value === 'central' ||
+    value === 'distribuidor' ||
+    value === 'afiliado' ||
+    value === 'verificador' ||
+    value === 'captador' ||
+    value === 'propietario' ||
+    value === 'inmobiliaria' ||
+    value === 'cliente'
+  );
+}
+
+function isValidPlan(value: unknown): value is UserPlan {
+  return value === 'freemium' || value === 'premium';
+}
+
+function getDefaultRoleForEmail(email: string): UserRole {
+  return ADMIN_EMAILS.has(email.trim().toLowerCase()) ? 'central' : 'cliente';
+}
+
+function getDefaultPlanForEmail(email: string): UserPlan {
+  return ADMIN_EMAILS.has(email.trim().toLowerCase()) ? 'premium' : 'freemium';
+}
+
+export const DEFAULT_FILTERS: FilterState = {
+  type: '',
+  provinces: [],
+  cities: [],
+  neighborhoods: [],
+  minPrice: '',
+  maxPrice: '',
+  publicationDateFrom: '',
+  publicationDateTo: '',
+  referenceQuery: '',
+  phoneQuery: '',
+  onlyFavorites: false,
+  hideContacted: false,
+  hideDiscarded: false,
+  hideUnavailable: false,
+  hideNoAnswer: false,
+  hideRejected: false,
+  hideHiddenAgencies: false,
+  onlyVerified: false,
+  onlyWhatsAppContactable: false,
+  onlyOwnerReplies: false,
+  ownerRepeatFilter: 'all',
+  photoFilter: 'all',
+  portals: [],
+  rooms: [],
+  bathrooms: [],
+  elevator: [],
+  areaRanges: [],
+  features: [],
+};
+
+function normalizeFilters(raw: unknown): FilterState {
+  if (!raw || typeof raw !== 'object') return { ...DEFAULT_FILTERS };
+  const f = raw as Record<string, unknown>;
+  const toArray = (arrVal: unknown, legacyStrVal: unknown): string[] => {
+    if (Array.isArray(arrVal)) {
+      return arrVal.filter((v): v is string => typeof v === 'string' && v.length > 0);
+    }
+    if (typeof legacyStrVal === 'string' && legacyStrVal.length > 0) {
+      return [legacyStrVal];
+    }
+    return [];
+  };
+
+  return {
+    type:
+      f.type === 'Habitación' ||
+      f.type === 'Piso' ||
+      f.type === 'Estudio' ||
+      f.type === 'Ático'
+        ? f.type
+        : '',
+    provinces: toArray(f.provinces, f.province),
+    cities: toArray(f.cities, f.city),
+    neighborhoods: toArray(f.neighborhoods, f.neighborhood),
+    minPrice: typeof f.minPrice === 'string' ? f.minPrice : '',
+    maxPrice: typeof f.maxPrice === 'string' ? f.maxPrice : '',
+    publicationDateFrom:
+      typeof f.publicationDateFrom === 'string'
+        ? normalizeSpanishDate(f.publicationDateFrom) || ''
+        : '',
+    publicationDateTo:
+      typeof f.publicationDateTo === 'string'
+        ? normalizeSpanishDate(f.publicationDateTo) || ''
+        : '',
+    referenceQuery:
+      typeof f.referenceQuery === 'string' ? f.referenceQuery.trim() : '',
+    phoneQuery: typeof f.phoneQuery === 'string' ? f.phoneQuery.trim() : '',
+    ownerRepeatFilter:
+      f.ownerRepeatFilter === 'unique' || f.ownerRepeatFilter === 'repeated'
+        ? f.ownerRepeatFilter
+        : 'all',
+    ...normalizeHideStatusFilters(f),
+    hideNoAnswer: typeof f.hideNoAnswer === 'boolean' ? f.hideNoAnswer : false,
+    hideRejected: typeof f.hideRejected === 'boolean' ? f.hideRejected : false,
+    hideHiddenAgencies:
+      typeof f.hideHiddenAgencies === 'boolean' ? f.hideHiddenAgencies : false,
+    onlyVerified: typeof f.onlyVerified === 'boolean' ? f.onlyVerified : false,
+    onlyWhatsAppContactable:
+      typeof f.onlyWhatsAppContactable === 'boolean'
+        ? f.onlyWhatsAppContactable
+        : false,
+    onlyOwnerReplies:
+      typeof f.onlyOwnerReplies === 'boolean' ? f.onlyOwnerReplies : false,
+    photoFilter:
+      f.photoFilter === 'with' || f.photoFilter === 'without'
+        ? f.photoFilter
+        : 'all',
+    portals: toArray(f.portals, undefined),
+    rooms: toArray(f.rooms, undefined),
+    bathrooms: toArray(f.bathrooms, undefined),
+    elevator: toArray(f.elevator, undefined),
+    areaRanges: toArray(f.areaRanges, undefined),
+    features: toArray(f.features, undefined),
+  };
+}
+
+function getStorageKey(userId: string): string {
+  return `rastreapisos_user_data_${userId}`;
+}
+
+export function createEmptyUserAccountData(
+  user: AuthSessionUser
+): UserAccountData {
+  const isAdmin = ADMIN_EMAILS.has(user.email.trim().toLowerCase());
+  const role = getDefaultRoleForEmail(user.email);
+  const plan = getDefaultPlanForEmail(user.email);
+  const initialInvoices = normalizeInvoicesForPlan([], plan, isAdmin);
+
+  return {
+    ownerId: user.uid,
+    ownerEmail: user.email,
+    version: APP_VERSION,
+    updatedAt: new Date().toISOString(),
+    favorites: [],
+    contacted: [],
+    discarded: [],
+    unavailable: [],
+    rented: [],
+    noAnswer: [],
+    rejected: [],
+    unlockedListings: [],
+    unlockCredits: 0,
+    contactedAt: {},
+    notes: {},
+    whatsappMessages: {},
+    whatsappSentAt: {},
+    profile: {
+      displayName: user.displayName || user.email.split('@')[0] || 'Usuario',
+      email: user.email,
+      phone: '',
+      preferredProvince: 'Valencia',
+      taxId: '',
+      billingAddress: '',
+      role,
+      plan,
+      invitedBy: '',
+    },
+    invoices: initialInvoices,
+    supportMessages: [],
+    lastFilters: { ...DEFAULT_FILTERS },
+    savedFilters: [],
+  };
+}
+
+export function loadUserAccountData(user: AuthSessionUser): UserAccountData {
+  const base = createEmptyUserAccountData(user);
+  try {
+    const raw = localStorage.getItem(getStorageKey(user.uid));
+    if (!raw) return base;
+    const parsed = JSON.parse(raw) as Partial<UserAccountData>;
+    const resolvedPlan = isValidPlan(parsed.profile?.plan)
+      ? parsed.profile.plan
+      : getDefaultPlanForEmail(user.email);
+    const isAdmin = ADMIN_EMAILS.has(user.email.trim().toLowerCase());
+    const storedInvoices = Array.isArray(parsed.invoices) ? parsed.invoices : [];
+    const invoices = normalizeInvoicesForPlan(storedInvoices, resolvedPlan, isAdmin);
+
+    return {
+      ...base,
+      ...parsed,
+      ownerId: user.uid,
+      ownerEmail: user.email,
+      version: APP_VERSION,
+      favorites: Array.isArray(parsed.favorites) ? parsed.favorites : [],
+      contacted: Array.isArray(parsed.contacted) ? parsed.contacted : [],
+      discarded: Array.isArray(parsed.discarded) ? parsed.discarded : [],
+      unavailable: Array.isArray(parsed.unavailable) ? parsed.unavailable : [],
+      rented: Array.isArray(parsed.rented) ? parsed.rented : [],
+      noAnswer: Array.isArray(parsed.noAnswer) ? parsed.noAnswer : [],
+      rejected: Array.isArray(parsed.rejected) ? parsed.rejected : [],
+      unlockedListings: Array.isArray(parsed.unlockedListings)
+        ? parsed.unlockedListings
+        : [],
+      unlockCredits:
+        typeof parsed.unlockCredits === 'number' &&
+        Number.isFinite(parsed.unlockCredits) &&
+        parsed.unlockCredits >= 0
+          ? Math.floor(parsed.unlockCredits)
+          : 0,
+      contactedAt:
+        parsed.contactedAt && typeof parsed.contactedAt === 'object'
+          ? parsed.contactedAt
+          : {},
+      notes:
+        parsed.notes && typeof parsed.notes === 'object' ? parsed.notes : {},
+      whatsappMessages:
+        parsed.whatsappMessages && typeof parsed.whatsappMessages === 'object'
+          ? parsed.whatsappMessages
+          : {},
+      whatsappSentAt:
+        parsed.whatsappSentAt && typeof parsed.whatsappSentAt === 'object'
+          ? parsed.whatsappSentAt
+          : {},
+      profile: {
+        ...base.profile,
+        ...(parsed.profile || {}),
+        email: parsed.profile?.email || user.email,
+        role: isValidRole(parsed.profile?.role)
+          ? parsed.profile.role
+          : getDefaultRoleForEmail(user.email),
+        plan: resolvedPlan,
+        invitedBy:
+          typeof parsed.profile?.invitedBy === 'string'
+            ? parsed.profile.invitedBy
+            : '',
+      },
+      invoices,
+      supportMessages: Array.isArray(parsed.supportMessages)
+        ? parsed.supportMessages
+        : [],
+      lastFilters: normalizeFilters(parsed.lastFilters),
+      savedFilters: sanitizeSavedFilters(parsed.savedFilters),
+    };
+  } catch {
+    return base;
+  }
+}
+
+export function saveUserAccountData(data: UserAccountData): void {
+  try {
+    const next: UserAccountData = {
+      ...data,
+      version: APP_VERSION,
+      updatedAt: new Date().toISOString(),
+    };
+    localStorage.setItem(getStorageKey(data.ownerId), JSON.stringify(next));
+  } catch {
+    // Ignore storage quota errors gracefully
+  }
+}

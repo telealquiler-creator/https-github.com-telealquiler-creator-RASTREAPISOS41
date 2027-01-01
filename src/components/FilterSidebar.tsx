@@ -1,0 +1,1683 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Bookmark, LocateFixed, Loader2, MapPin, X } from 'lucide-react';
+import { FilterState, OwnerRepeatFilter, PhotoFilter, SavedFilterNearby } from '../types';
+import { NEARBY_RADIUS_OPTIONS_KM } from '../lib/nearbySearch';
+import { PRICE_OPTIONS } from '../data/listings';
+import {
+  detectRecentDatePreset,
+  formatDaysAgoSpanishDate,
+  getRecentDateRange,
+  isoDateToSpanish,
+  nextDateRange,
+  spanishDateToIso,
+} from '../lib/dateFilter';
+import {
+  AREA_RANGE_FILTER_OPTIONS,
+  BATHROOM_FILTER_OPTIONS,
+  ELEVATOR_FILTER_OPTIONS,
+  FEATURE_FILTER_OPTIONS,
+  OPERATION_TYPE_FILTER_OPTIONS,
+  PROPERTY_TYPE_FILTER_OPTIONS,
+  ROOM_FILTER_OPTIONS,
+  SALE_PRICE_OPTIONS,
+  isResidentialPropertySubType,
+  matchesFilterSearchOption,
+  togglePropertyTypeSelection,
+} from '../lib/listingFilters';
+import { SectionHelpButton } from './SectionHelpButton';
+
+export interface FilterFacetCounts {
+  total: number;
+  operations: Record<string, number>;
+  propertyTypes: Record<string, number>;
+  provinces: Record<string, number>;
+  cities: Record<string, number>;
+  neighborhoods: Record<string, number>;
+  dates: Record<string, number>;
+  contacted: number;
+  noAnswer?: number;
+  discarded: number;
+  unavailable: number;
+  rejected?: number;
+  hiddenAgencies?: number;
+  favorites: number;
+  ownerAll: number;
+  ownerUnique: number;
+  ownerRepeated: number;
+  verified?: number;
+  whatsappContactable?: number;
+  ownerReplies?: number;
+  photoAll?: number;
+  photoWith?: number;
+  photoWithout?: number;
+  portals?: Record<string, number>;
+  rooms?: Record<string, number>;
+  bathrooms?: Record<string, number>;
+  elevator?: Record<string, number>;
+  areaRanges?: Record<string, number>;
+  features?: Record<string, number>;
+}
+
+interface FilterSidebarProps {
+  draftFilters: FilterState;
+  onChange: (next: FilterState) => void;
+  selectedOperations: string[];
+  onChangeOperations: (next: string[]) => void;
+  selectedPropertyTypes: string[];
+  onChangePropertyTypes: (next: string[]) => void;
+  onApply: () => void;
+  onHide: () => void;
+  onReset: () => void;
+  provinces: string[];
+  cities: string[];
+  neighborhoods: string[];
+  portals?: string[];
+  showPortalFilter?: boolean;
+  roomOptions?: string[];
+  bathroomOptions?: string[];
+  areaRangeOptions?: string[];
+  featureOptions?: string[];
+  availableDates: string[];
+  favoritesCount: number;
+  repeatedOwnersCount?: number;
+  facetCounts?: FilterFacetCounts;
+  draftHideNoAnswer?: boolean;
+  onDraftHideNoAnswerChange?: (next: boolean) => void;
+  draftHideRejected?: boolean;
+  onDraftHideRejectedChange?: (next: boolean) => void;
+  isMobileDrawer?: boolean;
+  embeddedInModal?: boolean;
+  activeTourFilterId?: string | null;
+  onOpenHelp?: () => void;
+  onSaveFilterPreset?: (name: string) => boolean | void;
+  savedFiltersCount?: number;
+  onOpenSavedFilters?: () => void;
+  nearbyFilter?: SavedFilterNearby | null;
+  nearbyStatus?: 'idle' | 'locating' | 'error';
+  nearbyError?: string | null;
+  onRequestNearby?: (radiusKm?: number) => void;
+  onSelectManualNearby?: (zoneQuery: string, radiusKm?: number) => boolean | void;
+  onChangeNearbyRadius?: (radiusKm: number) => void;
+  onClearNearby?: () => void;
+}
+
+interface SectionToggleProps {
+  label: string;
+  open: boolean;
+  onToggle: () => void;
+  boxed?: boolean;
+  children?: React.ReactNode;
+}
+
+function AccordionRow({
+  label,
+  open,
+  onToggle,
+  boxed = true,
+  children,
+}: SectionToggleProps) {
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={open}
+        className={`flex w-full items-center gap-2 text-left text-sm font-bold text-[#0f2342] transition-colors ${
+          boxed
+            ? 'h-11 rounded-lg border border-[#d6dee8] bg-white px-3.5 hover:border-[#b5c2d1]'
+            : 'py-1.5 hover:text-[#ff4d36]'
+        }`}
+      >
+        <span
+          aria-hidden="true"
+          className={`inline-block text-[10px] text-[#0f2342] transition-transform duration-150 ${
+            open ? 'rotate-90' : ''
+          }`}
+        >
+          ▶
+        </span>
+        <span className="truncate">{label}</span>
+      </button>
+      {open && <div className="mt-2">{children}</div>}
+    </div>
+  );
+}
+
+interface MultiSelectFilterProps {
+  label: string;
+  options: string[];
+  selected: string[];
+  optionCounts?: Record<string, number>;
+  onChange: (next: string[]) => void;
+  onToggleItem?: (item: string) => void;
+  dataTour?: string;
+  tourForceOpen?: boolean;
+}
+
+function MultiSelectFilter({
+  label,
+  options,
+  selected,
+  optionCounts,
+  onChange,
+  onToggleItem,
+  dataTour,
+  tourForceOpen,
+}: MultiSelectFilterProps) {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const prevTourForceOpenRef = useRef(false);
+
+  useEffect(() => {
+    if (tourForceOpen) {
+      setOpen(true);
+    } else if (prevTourForceOpenRef.current) {
+      setOpen(false);
+    }
+    prevTourForceOpenRef.current = Boolean(tourForceOpen);
+  }, [tourForceOpen]);
+
+  const filteredOptions = useMemo(() => {
+    if (!search.trim()) return options;
+    return options.filter((opt) => matchesFilterSearchOption(opt, search));
+  }, [options, search]);
+
+  const toggleItem = (item: string) => {
+    if (onToggleItem) {
+      onToggleItem(item);
+      return;
+    }
+    if (selected.includes(item)) {
+      onChange(selected.filter((x) => x !== item));
+    } else {
+      onChange([...selected, item]);
+    }
+  };
+
+  const handleSelectAll = () => {
+    const merged = Array.from(new Set([...selected, ...filteredOptions]));
+    onChange(merged);
+  };
+
+  const handleClearAll = () => {
+    onChange([]);
+  };
+
+  const triggerText = useMemo(() => {
+    if (selected.length === 0) return label;
+    if (label === 'Tipo de inmueble' && selected.includes('Viviendas')) {
+      const nonResCount = selected.filter(
+        (item) => item !== 'Viviendas' && !isResidentialPropertySubType(item)
+      ).length;
+      if (nonResCount === 0) return 'Viviendas';
+      const displayCount = selected.filter((item) => item !== 'Viviendas').length;
+      return `${label} (${displayCount})`;
+    }
+    return selected.length === 1 ? selected[0] : `${label} (${selected.length})`;
+  }, [label, selected]);
+
+  const selectedCountTotal = useMemo(() => {
+    if (!optionCounts || selected.length === 0) return null;
+    if (selected.includes('Viviendas')) {
+      const nonResTotal = selected
+        .filter((item) => item !== 'Viviendas' && !isResidentialPropertySubType(item))
+        .reduce((sum, item) => sum + (optionCounts[item] ?? 0), 0);
+      return (optionCounts['Viviendas'] ?? 0) + nonResTotal;
+    }
+    return selected.reduce((sum, item) => sum + (optionCounts[item] ?? 0), 0);
+  }, [optionCounts, selected]);
+
+  return (
+    <div data-tour={dataTour}>
+      <span className="mb-1.5 block text-sm font-medium text-[#0f2342]">
+        {label}
+      </span>
+
+      <button
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
+        aria-expanded={open}
+        className="flex h-11 w-full items-center justify-between gap-2 rounded-lg border border-[#d6dee8] bg-white px-3.5 text-left text-sm font-medium text-[#0f2342] transition-colors hover:border-[#b5c2d1]"
+      >
+        <span className="flex min-w-0 items-center gap-2">
+          <span
+            aria-hidden="true"
+            className={`inline-block shrink-0 text-[10px] text-[#06143d] transition-transform duration-150 ${
+              open ? 'rotate-90' : ''
+            }`}
+          >
+            ▶
+          </span>
+          <span className="truncate">{triggerText}</span>
+        </span>
+        {selectedCountTotal !== null && (
+          <span className="shrink-0 text-xs font-bold text-[#0f2342] tabular-nums">
+            ({selectedCountTotal})
+          </span>
+        )}
+      </button>
+
+      {open && (
+        <div className="mt-2 rounded-xl border border-[#d6dee8] bg-white p-3">
+          {/* Search input + Cerrar button matching screenshot */}
+          <div className="flex items-center gap-2">
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Escribe para buscar..."
+              aria-label={`Buscar en ${label}`}
+              className="h-10 min-w-0 flex-1 rounded-lg border border-[#d6dee8] bg-white px-3 text-sm text-[#0f2342] placeholder:text-[#9aa7b6] focus:border-[#0f2342] focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              className="h-10 shrink-0 rounded-lg border border-[#d6dee8] bg-white px-3 text-xs font-medium text-[#0f2342] transition-colors hover:bg-[#f4f6f9]"
+            >
+              Cerrar
+            </button>
+          </div>
+
+          {/* Marcar todos / Quitar marcas buttons matching screenshot */}
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={handleSelectAll}
+              disabled={filteredOptions.length === 0}
+              className="h-10 rounded-lg border border-[#d6dee8] bg-white px-2 text-xs font-medium text-[#0f2342] transition-colors hover:bg-[#f4f6f9] disabled:opacity-50"
+            >
+              Marcar todos
+            </button>
+            <button
+              type="button"
+              onClick={handleClearAll}
+              disabled={selected.length === 0}
+              className="h-10 rounded-lg border border-[#d6dee8] bg-white px-2 text-xs font-medium text-[#0f2342] transition-colors hover:bg-[#f4f6f9] disabled:opacity-50"
+            >
+              Quitar marcas
+            </button>
+          </div>
+
+          {/* Checkbox list with hairline dividers matching screenshot */}
+          <div className="mt-2.5 max-h-52 overflow-y-auto border-t border-[#e6ecf2]">
+            {filteredOptions.length === 0 ? (
+              <p className="py-3 text-center text-xs text-[#64748b]">
+                Sin resultados
+              </p>
+            ) : (
+              <div className="divide-y divide-[#e6ecf2]">
+                {filteredOptions.map((item, idx) => {
+                  const checked = selected.includes(item);
+                  const count = optionCounts ? optionCounts[item] ?? 0 : undefined;
+                  const isViviendasGroup = label === 'Tipo de inmueble' && item === 'Viviendas';
+                  const prevItem = idx > 0 ? filteredOptions[idx - 1] : null;
+                  const startsNonResidential =
+                    label === 'Tipo de inmueble' &&
+                    item !== 'Viviendas' &&
+                    !isResidentialPropertySubType(item) &&
+                    prevItem !== null &&
+                    (prevItem === 'Viviendas' || isResidentialPropertySubType(prevItem));
+                  return (
+                    <div key={item}>
+                      {startsNonResidential && (
+                        <p className="bg-[#f8fafc] px-1.5 py-1.5 text-[11px] font-bold tracking-wide text-[#5c6f84]">
+                          Otros inmuebles (no vivienda)
+                        </p>
+                      )}
+                      <label
+                        className={`flex cursor-pointer items-center justify-between gap-2.5 px-1 py-2.5 text-sm transition-colors hover:bg-[#f8fafc] ${
+                          isViviendasGroup
+                            ? 'bg-[#f0f9ff]/70 font-bold text-[#06143d]'
+                            : 'text-[#0f2342]'
+                        }`}
+                      >
+                        <span className="flex min-w-0 items-center gap-3">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleItem(item)}
+                            className="h-4 w-4 shrink-0 rounded border-[#b8c4d4] accent-[#0f2342]"
+                          />
+                          <span
+                            className={`truncate ${
+                              count === 0 && !checked ? 'text-[#8b9ab0]' : ''
+                            }`}
+                          >
+                            {isViviendasGroup ? 'Viviendas (todas)' : item}
+                          </span>
+                        </span>
+                        {typeof count === 'number' && (
+                          <span
+                            className={`shrink-0 text-xs font-bold tabular-nums ${
+                              checked
+                                ? 'text-[#0f2342]'
+                                : count === 0
+                                ? 'text-[#b0bcc9]'
+                                : 'text-[#475569]'
+                            }`}
+                          >
+                            ({count})
+                          </span>
+                        )}
+                      </label>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function FilterSidebar({
+  draftFilters,
+  onChange,
+  selectedOperations,
+  onChangeOperations,
+  selectedPropertyTypes,
+  onChangePropertyTypes,
+  onApply,
+  onHide,
+  onReset,
+  provinces,
+  cities,
+  neighborhoods,
+  portals = [],
+  showPortalFilter = false,
+  roomOptions,
+  bathroomOptions,
+  areaRangeOptions,
+  featureOptions,
+  favoritesCount,
+  repeatedOwnersCount = 0,
+  facetCounts,
+  draftHideNoAnswer = false,
+  onDraftHideNoAnswerChange,
+  draftHideRejected = false,
+  onDraftHideRejectedChange,
+  isMobileDrawer = false,
+  embeddedInModal = false,
+  activeTourFilterId = null,
+  onOpenHelp,
+  onSaveFilterPreset,
+  savedFiltersCount = 0,
+  onOpenSavedFilters,
+  nearbyFilter = null,
+  nearbyStatus = 'idle',
+  nearbyError = null,
+  onRequestNearby,
+  onSelectManualNearby,
+  onChangeNearbyRadius,
+  onClearNearby,
+}: FilterSidebarProps) {
+  const [openPrice, setOpenPrice] = useState(true);
+  const [openDate, setOpenDate] = useState(true);
+  const idSuffix = embeddedInModal ? 'onboarding' : isMobileDrawer ? 'mobile' : 'desktop';
+  const [saveFormOpen, setSaveFormOpen] = useState(false);
+  const [saveName, setSaveName] = useState('');
+  const [manualZoneOpen, setManualZoneOpen] = useState(false);
+  const [manualZoneInput, setManualZoneInput] = useState('');
+  const [manualZoneError, setManualZoneError] = useState<string | null>(null);
+  const prevTourFilterRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (activeTourFilterId === 'filter-price') {
+      setOpenPrice(true);
+      setOpenDate(false);
+    } else if (activeTourFilterId === 'filter-date') {
+      setOpenPrice(false);
+      setOpenDate(true);
+    } else if (activeTourFilterId) {
+      setOpenPrice(false);
+      setOpenDate(false);
+    } else if (prevTourFilterRef.current) {
+      setOpenPrice(true);
+      setOpenDate(true);
+    }
+    prevTourFilterRef.current = activeTourFilterId;
+  }, [activeTourFilterId]);
+
+  const priceOptions = useMemo(() => {
+    const hasOnlySaleSelected =
+      selectedOperations.length === 1 && selectedOperations[0] === 'Venta';
+    const hasOnlyRentalSelected =
+      selectedOperations.length === 1 && selectedOperations[0] === 'Alquiler';
+    const catalogHasSales = (facetCounts?.operations?.Venta ?? 0) > 0;
+    if (hasOnlySaleSelected) {
+      return [...SALE_PRICE_OPTIONS];
+    }
+    if (hasOnlyRentalSelected || !catalogHasSales) {
+      return PRICE_OPTIONS;
+    }
+    return [...PRICE_OPTIONS, ...SALE_PRICE_OPTIONS];
+  }, [selectedOperations, facetCounts?.operations?.Venta]);
+
+  const hasActiveFilter = Boolean(
+    selectedOperations.length > 0 ||
+      selectedPropertyTypes.length > 0 ||
+      draftFilters.type !== '' ||
+      draftFilters.provinces.length > 0 ||
+      draftFilters.cities.length > 0 ||
+      draftFilters.neighborhoods.length > 0 ||
+      draftFilters.minPrice ||
+      draftFilters.maxPrice ||
+      draftFilters.publicationDateFrom ||
+      draftFilters.publicationDateTo ||
+      draftFilters.referenceQuery.trim() ||
+      draftFilters.phoneQuery.trim() ||
+      draftFilters.onlyFavorites ||
+      draftFilters.hideContacted ||
+      draftHideNoAnswer ||
+      draftHideRejected ||
+      draftFilters.hideHiddenAgencies ||
+      draftFilters.hideDiscarded ||
+      draftFilters.hideUnavailable ||
+      draftFilters.onlyVerified ||
+      draftFilters.onlyWhatsAppContactable ||
+      draftFilters.onlyOwnerReplies ||
+      draftFilters.ownerRepeatFilter !== 'all' ||
+      (draftFilters.photoFilter && draftFilters.photoFilter !== 'all') ||
+      (showPortalFilter && (draftFilters.portals?.length ?? 0) > 0) ||
+      (draftFilters.rooms?.length ?? 0) > 0 ||
+      (draftFilters.bathrooms?.length ?? 0) > 0 ||
+      (draftFilters.elevator?.length ?? 0) > 0 ||
+      (draftFilters.areaRanges?.length ?? 0) > 0 ||
+      (draftFilters.features?.length ?? 0) > 0
+  );
+
+  return (
+    <aside
+      aria-label="Filtros de búsqueda"
+      className={
+        embeddedInModal
+          ? 'w-full'
+          : `rounded-xl border border-[#dce3ec] bg-white ${
+              isMobileDrawer
+                ? 'w-full p-4'
+                : 'w-full p-5 lg:w-[292px] lg:shrink-0'
+            }`
+      }
+    >
+      {!isMobileDrawer && !embeddedInModal && (
+        <div className="mb-4 border-b border-[#e6ecf2] pb-3">
+          <div className="relative flex items-center justify-center">
+            <span className="font-display text-base font-extrabold text-[#0f2342]">
+              Filtros
+            </span>
+            <button
+              type="button"
+              onClick={onHide}
+              aria-label="Cerrar filtros"
+              className="absolute right-0 rounded-lg p-1.5 text-[#5c6f84] transition-colors hover:bg-[#f4f6f9] hover:text-[#0f2342]"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+        </div>
+      )}
+      <div className="space-y-4">
+        {!embeddedInModal && onOpenHelp && (
+          <SectionHelpButton
+            tourId="filtros"
+            onClick={onOpenHelp}
+            label="Ver recorrido de ayuda para filtros"
+            className="h-9 w-full px-2 text-[11px]"
+          />
+        )}
+        {!embeddedInModal && (
+        <div data-tour="filters-action-bar" className="grid grid-cols-3 gap-2">
+          <button
+            type="button"
+            data-tour="filters-apply"
+            onClick={onApply}
+            className="flex h-12 flex-col items-center justify-center rounded-xl bg-[#ff4d36] px-2 text-[13px] leading-tight font-bold text-white transition-colors hover:bg-[#e63e28]"
+          >
+            <span>Aplicar</span>
+            {facetCounts && (
+              <span className="text-[12px] leading-tight font-bold tabular-nums">
+                {facetCounts.total}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            data-tour="filters-hide"
+            onClick={onHide}
+            className="flex h-12 items-center justify-center rounded-xl bg-[#3040cc] px-2 text-[13px] font-bold text-white transition-colors hover:bg-[#2533b0]"
+          >
+            Ocultar
+          </button>
+
+          <button
+            type="button"
+            data-tour="filters-clear"
+            onClick={onReset}
+            disabled={!hasActiveFilter}
+            className={`flex h-12 items-center justify-center rounded-xl border-[3px] bg-white px-2 text-[13px] font-bold transition-colors ${
+              hasActiveFilter
+                ? 'border-[#94a3b8] text-[#475569] hover:border-[#64748b] hover:bg-[#f8fafc] hover:text-[#0f2342]'
+                : 'cursor-not-allowed border-[#b8b8b8] text-[#a8a8a8]'
+            }`}
+          >
+            Limpiar
+          </button>
+        </div>
+        )}
+
+        {/* Save current filters ("Mis filtros preferidos") */}
+        {!embeddedInModal && onSaveFilterPreset && (
+          <div className="space-y-1.5 rounded-xl border border-[#e2e8f0] bg-[#f8fafc] p-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                data-testid="filters-save-toggle-btn"
+                onClick={() => setSaveFormOpen((prev) => !prev)}
+                className="inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg border border-[#0f2342]/20 bg-white px-2.5 text-[11.5px] font-bold text-[#0f2342] transition-colors hover:border-[#0073b7] hover:text-[#0073b7]"
+              >
+                <Bookmark className="h-3.5 w-3.5 text-[#ff4d36]" aria-hidden="true" />
+                <span>Guardar filtros</span>
+              </button>
+              {onOpenSavedFilters && (
+                <button
+                  type="button"
+                  data-testid="filters-open-saved-btn"
+                  onClick={onOpenSavedFilters}
+                  className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-[#eff6ff] px-2 text-[11px] font-extrabold text-[#0073b7] hover:bg-[#dbeafe]"
+                >
+                  <span>Mis ({savedFiltersCount})</span>
+                </button>
+              )}
+            </div>
+            {saveFormOpen && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const clean = saveName.trim();
+                  if (!clean) return;
+                  const result = onSaveFilterPreset(clean);
+                  if (result !== false) {
+                    setSaveName('');
+                    setSaveFormOpen(false);
+                  }
+                }}
+                className="flex items-center gap-1.5 pt-1"
+              >
+                <input
+                  type="text"
+                  data-testid="filters-save-name-input"
+                  value={saveName}
+                  onChange={(e) => setSaveName(e.target.value)}
+                  placeholder="Ej: Hab. Benimaclet < 450 €"
+                  maxLength={80}
+                  aria-label="Nombre para guardar estos filtros"
+                  className="h-8 min-w-0 flex-1 rounded-lg border border-[#cbd5e1] bg-white px-2 text-[11.5px] font-semibold text-[#06143d] focus:border-[#0073b7] focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  data-testid="filters-save-confirm-btn"
+                  disabled={!saveName.trim()}
+                  className="h-8 shrink-0 rounded-lg bg-[#0b7a4b] px-2.5 text-[11px] font-bold text-white hover:bg-[#09643d] disabled:opacity-45"
+                >
+                  Guardar
+                </button>
+              </form>
+            )}
+          </div>
+        )}
+
+        {/* Buscar cerca de mi ubicación (Geolocation radius) — oculto en el asistente inicial */}
+        {!embeddedInModal && onRequestNearby && (
+          <div className="space-y-2 rounded-xl border border-[#bae6fd] bg-[#f0f9ff] p-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-[11.5px] font-extrabold text-[#0c4a6e]">
+                <MapPin className="h-3.5 w-3.5 text-[#0073b7]" aria-hidden="true" />
+                <span>Cerca de mi ubicación</span>
+              </span>
+              {nearbyFilter && onClearNearby && (
+                <button
+                  type="button"
+                  onClick={onClearNearby}
+                  className="text-[10.5px] font-bold text-[#dc2626] hover:underline"
+                >
+                  Quitar
+                </button>
+              )}
+            </div>
+            <button
+              type="button"
+              data-testid="filters-nearby-btn"
+              disabled={nearbyStatus === 'locating'}
+              onClick={() => onRequestNearby(nearbyFilter?.radiusKm ?? 5)}
+              className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-[#0073b7] px-3 text-xs font-bold text-white transition-colors hover:bg-[#005f97] disabled:opacity-60"
+            >
+              {nearbyStatus === 'locating' ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  <span>Obteniendo ubicación…</span>
+                </>
+              ) : (
+                <>
+                  <LocateFixed className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>
+                    {nearbyFilter ? 'Actualizar mi posición GPS' : 'Buscar cerca de mí'}
+                  </span>
+                </>
+              )}
+            </button>
+            {nearbyFilter && onChangeNearbyRadius && (
+              <div className="space-y-1">
+                <p className="text-[10.5px] font-semibold text-[#0c4a6e]">
+                  Radio desde {nearbyFilter.label}:
+                </p>
+                <div className="flex flex-wrap gap-1">
+                  {NEARBY_RADIUS_OPTIONS_KM.map((km) => (
+                    <button
+                      key={km}
+                      type="button"
+                      onClick={() => onChangeNearbyRadius(km)}
+                      className={`rounded-md px-2 py-0.5 text-[10.5px] font-extrabold tabular-nums transition-colors ${
+                        nearbyFilter.radiusKm === km
+                          ? 'bg-[#0c4a6e] text-white'
+                          : 'border border-[#7dd3fc] bg-white text-[#0c4a6e] hover:bg-[#e0f2fe]'
+                      }`}
+                    >
+                      {km} km
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {nearbyError && (
+              <p className="text-[10.5px] font-semibold leading-snug text-[#b91c1c]">
+                {nearbyError}
+              </p>
+            )}
+            {onSelectManualNearby && (
+              <div className="space-y-1.5 border-t border-[#bae6fd] pt-1.5">
+                {!(manualZoneOpen || Boolean(nearbyError)) ? (
+                  <button
+                    type="button"
+                    data-testid="filters-nearby-manual-toggle"
+                    onClick={() => setManualZoneOpen(true)}
+                    className="w-full text-left text-[10.5px] font-bold text-[#0073b7] hover:underline"
+                  >
+                    ¿No te pide permiso GPS? Elegir ciudad o barrio
+                  </button>
+                ) : (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const clean = manualZoneInput.trim();
+                      if (!clean) {
+                        setManualZoneError('Escribe o elige una ciudad o barrio.');
+                        return;
+                      }
+                      const ok = onSelectManualNearby(
+                        clean,
+                        nearbyFilter?.radiusKm ?? 5
+                      );
+                      if (ok === false) {
+                        setManualZoneError(
+                          'No encontramos esa zona en el listado actual. Prueba con otra ciudad o barrio.'
+                        );
+                      } else {
+                        setManualZoneError(null);
+                        setManualZoneOpen(false);
+                      }
+                    }}
+                    className="space-y-1.5"
+                  >
+                    <label className="block text-[10.5px] font-bold text-[#0c4a6e]">
+                      Usar ciudad o barrio como centro (sin permiso GPS):
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        list={`nearby-zone-options-${idSuffix}`}
+                        data-testid="filters-nearby-manual-input"
+                        value={manualZoneInput}
+                        onChange={(e) => {
+                          setManualZoneInput(e.target.value);
+                          if (manualZoneError) setManualZoneError(null);
+                        }}
+                        placeholder="Ej: València, Russafa, Madrid…"
+                        className="h-8 min-w-0 flex-1 rounded-lg border border-[#7dd3fc] bg-white px-2 text-[11px] text-[#0f2342] placeholder:text-[#94a3b8] focus:border-[#0073b7] focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        data-testid="filters-nearby-manual-submit"
+                        className="h-8 shrink-0 rounded-lg bg-[#0c4a6e] px-2.5 text-[11px] font-bold text-white hover:bg-[#082f49]"
+                      >
+                        Usar
+                      </button>
+                    </div>
+                    <datalist id={`nearby-zone-options-${idSuffix}`}>
+                      {cities.slice(0, 80).map((c) => (
+                        <option key={`c-${c}`} value={c} />
+                      ))}
+                      {neighborhoods.slice(0, 80).map((n) => (
+                        <option key={`n-${n}`} value={n} />
+                      ))}
+                      {provinces.slice(0, 40).map((p) => (
+                        <option key={`p-${p}`} value={p} />
+                      ))}
+                    </datalist>
+                    {manualZoneError && (
+                      <p className="text-[10px] font-semibold text-[#b91c1c]">
+                        {manualZoneError}
+                      </p>
+                    )}
+                  </form>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Tipo de operación — searchable multi-select (harmony with Provincia / Localidad / Barrio) */}
+        <MultiSelectFilter
+          label="Tipo de operación"
+          dataTour="filter-operation"
+          tourForceOpen={activeTourFilterId === 'filter-operation'}
+          options={[...OPERATION_TYPE_FILTER_OPTIONS]}
+          selected={selectedOperations}
+          optionCounts={facetCounts?.operations}
+          onChange={onChangeOperations}
+        />
+
+        {/* Tipo de inmueble — searchable multi-select (Habitación, Piso, Apartamento, Estudio, Ático...) */}
+        <MultiSelectFilter
+          label="Tipo de inmueble"
+          dataTour="filter-property-type"
+          tourForceOpen={activeTourFilterId === 'filter-property-type'}
+          options={[...PROPERTY_TYPE_FILTER_OPTIONS]}
+          selected={selectedPropertyTypes}
+          optionCounts={facetCounts?.propertyTypes}
+          onChange={onChangePropertyTypes}
+          onToggleItem={(item) =>
+            onChangePropertyTypes(
+              togglePropertyTypeSelection(selectedPropertyTypes, item)
+            )
+          }
+        />
+
+        {/* Provincia — searchable multi-select matching screenshot */}
+        <MultiSelectFilter
+          label="Provincia"
+          dataTour="filter-province"
+          tourForceOpen={activeTourFilterId === 'filter-province'}
+          options={provinces}
+          selected={draftFilters.provinces}
+          optionCounts={facetCounts?.provinces}
+          onChange={(nextProvinces) =>
+            onChange({
+              ...draftFilters,
+              provinces: nextProvinces,
+              cities: [],
+              neighborhoods: [],
+            })
+          }
+        />
+
+        {/* Localidad — searchable multi-select matching screenshot */}
+        <MultiSelectFilter
+          label="Localidad"
+          dataTour="filter-city"
+          tourForceOpen={activeTourFilterId === 'filter-city'}
+          options={cities}
+          selected={draftFilters.cities}
+          optionCounts={facetCounts?.cities}
+          onChange={(nextCities) =>
+            onChange({
+              ...draftFilters,
+              cities: nextCities,
+              neighborhoods: [],
+            })
+          }
+        />
+
+        {/* Barrio / zona — searchable multi-select matching screenshot */}
+        <MultiSelectFilter
+          label="Barrio / zona"
+          dataTour="filter-neighborhood"
+          tourForceOpen={activeTourFilterId === 'filter-neighborhood'}
+          options={neighborhoods}
+          selected={draftFilters.neighborhoods}
+          optionCounts={facetCounts?.neighborhoods}
+          onChange={(nextNeighborhoods) =>
+            onChange({
+              ...draftFilters,
+              neighborhoods: nextNeighborhoods,
+            })
+          }
+        />
+
+        {/* Portales — exclusivo para usuarios Premium y Admin */}
+        {showPortalFilter && portals.length > 0 && (
+          <MultiSelectFilter
+            label="Portales"
+            dataTour="filter-portals"
+            tourForceOpen={activeTourFilterId === 'filter-portals'}
+            options={[...portals].sort((a, b) => {
+              const countDiff =
+                (facetCounts?.portals?.[b] ?? 0) -
+                (facetCounts?.portals?.[a] ?? 0);
+              return countDiff !== 0 ? countDiff : a.localeCompare(b, 'es');
+            })}
+            selected={draftFilters.portals || []}
+            optionCounts={facetCounts?.portals}
+            onChange={(nextPortals) =>
+              onChange({
+                ...draftFilters,
+                portals: nextPortals,
+              })
+            }
+          />
+        )}
+
+        {/* Precio */}
+        <div className="pt-1" data-tour="filter-price">
+          <AccordionRow
+            label="Precio"
+            open={openPrice}
+            onToggle={() => setOpenPrice((prev) => !prev)}
+            boxed={false}
+          >
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                aria-label="Precio mínimo"
+                value={draftFilters.minPrice}
+                onChange={(e) =>
+                  onChange({ ...draftFilters, minPrice: e.target.value })
+                }
+                className="h-11 w-full rounded-lg border border-[#cfd6df] bg-white px-2.5 text-sm font-semibold text-[#0f2342] tabular-nums focus:border-[#0f2342] focus:outline-none"
+              >
+                <option value="">Mín</option>
+                {priceOptions.map((price) => (
+                  <option key={price} value={String(price)}>
+                    {price.toLocaleString('es-ES')} €
+                  </option>
+                ))}
+              </select>
+
+              <select
+                aria-label="Precio máximo"
+                value={draftFilters.maxPrice}
+                onChange={(e) =>
+                  onChange({ ...draftFilters, maxPrice: e.target.value })
+                }
+                className="h-11 w-full rounded-lg border border-[#cfd6df] bg-white px-2.5 text-sm font-semibold text-[#0f2342] tabular-nums focus:border-[#0f2342] focus:outline-none"
+              >
+                <option value="">Máx</option>
+                {priceOptions.map((price) => (
+                  <option key={price} value={String(price)}>
+                    {price.toLocaleString('es-ES')} €
+                  </option>
+                ))}
+              </select>
+            </div>
+          </AccordionRow>
+        </div>
+
+        {/* Nº de habitaciones — multicheck */}
+        <MultiSelectFilter
+          label="Nº de habitaciones"
+          dataTour="filter-rooms"
+          tourForceOpen={activeTourFilterId === 'filter-rooms'}
+          options={
+            roomOptions && roomOptions.length > 0
+              ? roomOptions
+              : [...ROOM_FILTER_OPTIONS]
+          }
+          selected={draftFilters.rooms || []}
+          optionCounts={facetCounts?.rooms}
+          onChange={(nextRooms) =>
+            onChange({
+              ...draftFilters,
+              rooms: nextRooms,
+            })
+          }
+        />
+
+        {/* Nº de baños — multicheck */}
+        <MultiSelectFilter
+          label="Nº de baños"
+          dataTour="filter-bathrooms"
+          tourForceOpen={activeTourFilterId === 'filter-bathrooms'}
+          options={
+            bathroomOptions && bathroomOptions.length > 0
+              ? bathroomOptions
+              : [...BATHROOM_FILTER_OPTIONS]
+          }
+          selected={draftFilters.bathrooms || []}
+          optionCounts={facetCounts?.bathrooms}
+          onChange={(nextBathrooms) =>
+            onChange({
+              ...draftFilters,
+              bathrooms: nextBathrooms,
+            })
+          }
+        />
+
+        {/* Ascensor — multicheck */}
+        <MultiSelectFilter
+          label="Ascensor"
+          dataTour="filter-elevator"
+          tourForceOpen={activeTourFilterId === 'filter-elevator'}
+          options={[...ELEVATOR_FILTER_OPTIONS]}
+          selected={draftFilters.elevator || []}
+          optionCounts={facetCounts?.elevator}
+          onChange={(nextElevator) =>
+            onChange({
+              ...draftFilters,
+              elevator: nextElevator,
+            })
+          }
+        />
+
+        {/* Superficie (m²) — multicheck */}
+        <MultiSelectFilter
+          label="Superficie (m²)"
+          dataTour="filter-area"
+          tourForceOpen={activeTourFilterId === 'filter-area'}
+          options={
+            areaRangeOptions && areaRangeOptions.length > 0
+              ? areaRangeOptions
+              : [...AREA_RANGE_FILTER_OPTIONS]
+          }
+          selected={draftFilters.areaRanges || []}
+          optionCounts={facetCounts?.areaRanges}
+          onChange={(nextAreas) =>
+            onChange({
+              ...draftFilters,
+              areaRanges: nextAreas,
+            })
+          }
+        />
+
+        {/* Características y extras — multicheck */}
+        <MultiSelectFilter
+          label="Características y extras"
+          dataTour="filter-features"
+          tourForceOpen={activeTourFilterId === 'filter-features'}
+          options={
+            featureOptions && featureOptions.length > 0
+              ? featureOptions
+              : [...FEATURE_FILTER_OPTIONS]
+          }
+          selected={draftFilters.features || []}
+          optionCounts={facetCounts?.features}
+          onChange={(nextFeatures) =>
+            onChange({
+              ...draftFilters,
+              features: nextFeatures,
+            })
+          }
+        />
+
+        {/* Fecha de publicación: selector rápido en modal inicial / rango desde-hasta en barra lateral */}
+        <div data-tour="filter-date">
+          <AccordionRow
+            label="Fecha de publicación"
+            open={openDate}
+            onToggle={() => setOpenDate((prev) => !prev)}
+            boxed={false}
+          >
+            {embeddedInModal ? (
+              (() => {
+                const activePreset = detectRecentDatePreset(
+                  draftFilters.publicationDateFrom,
+                  draftFilters.publicationDateTo
+                );
+                const thirtyDaysFrom = formatDaysAgoSpanishDate(30);
+                return (
+                  <div
+                    role="radiogroup"
+                    aria-label="Antigüedad de publicación"
+                    className="space-y-2"
+                  >
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={activePreset === '30d'}
+                      data-testid="onboarding-date-30d"
+                      onClick={() =>
+                        onChange({
+                          ...draftFilters,
+                          ...getRecentDateRange('30d'),
+                        })
+                      }
+                      className={`flex w-full items-center justify-between gap-3 rounded-lg border px-3.5 py-3 text-left transition-colors ${
+                        activePreset === '30d'
+                          ? 'border-[#0f2342] bg-[#f0f9ff] text-[#06143d]'
+                          : 'border-[#d6dee8] bg-white text-[#0f2342] hover:border-[#b5c2d1] hover:bg-[#f8fafc]'
+                      }`}
+                    >
+                      <span className="flex min-w-0 items-center gap-2.5">
+                        <span
+                          aria-hidden="true"
+                          className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2 ${
+                            activePreset === '30d'
+                              ? 'border-[#0f2342]'
+                              : 'border-[#9aa9bc]'
+                          }`}
+                        >
+                          {activePreset === '30d' && (
+                            <span className="h-2 w-2 rounded-full bg-[#0f2342]" />
+                          )}
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block text-sm font-bold">
+                            Recientes (últimos 30 días)
+                          </span>
+                          <span className="block text-xs text-[#4f6278]">
+                            Publicados desde el {thirtyDaysFrom}
+                          </span>
+                        </span>
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={activePreset === 'all'}
+                      data-testid="onboarding-date-all"
+                      onClick={() =>
+                        onChange({
+                          ...draftFilters,
+                          ...getRecentDateRange('all'),
+                        })
+                      }
+                      className={`flex w-full items-center justify-between gap-3 rounded-lg border px-3.5 py-3 text-left transition-colors ${
+                        activePreset === 'all'
+                          ? 'border-[#0f2342] bg-[#f0f9ff] text-[#06143d]'
+                          : 'border-[#d6dee8] bg-white text-[#0f2342] hover:border-[#b5c2d1] hover:bg-[#f8fafc]'
+                      }`}
+                    >
+                      <span className="flex min-w-0 items-center gap-2.5">
+                        <span
+                          aria-hidden="true"
+                          className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2 ${
+                            activePreset === 'all'
+                              ? 'border-[#0f2342]'
+                              : 'border-[#9aa9bc]'
+                          }`}
+                        >
+                          {activePreset === 'all' && (
+                            <span className="h-2 w-2 rounded-full bg-[#0f2342]" />
+                          )}
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block text-sm font-bold">Todos</span>
+                          <span className="block text-xs text-[#4f6278]">
+                            Sin límite de fecha de publicación
+                          </span>
+                        </span>
+                      </span>
+                    </button>
+
+                    {activePreset === 'custom' && (
+                      <p className="px-1 text-xs font-medium text-[#64748b]">
+                        Rango personalizado activo: {draftFilters.publicationDateFrom || 'inicio'} —{' '}
+                        {draftFilters.publicationDateTo || 'hoy'}. Elige una opción para cambiarlo.
+                      </p>
+                    )}
+                  </div>
+                );
+              })()
+            ) : (
+              <div className="space-y-2.5">
+                <div>
+                  <label
+                    htmlFor={`date-from-${idSuffix}`}
+                    className="mb-1 block text-xs font-semibold text-[#4f6278]"
+                  >
+                    Fecha desde
+                  </label>
+                  <div className="relative flex items-center">
+                    <input
+                      id={`date-from-${idSuffix}`}
+                      type="date"
+                      value={spanishDateToIso(draftFilters.publicationDateFrom)}
+                      max={
+                        spanishDateToIso(draftFilters.publicationDateTo) ||
+                        undefined
+                      }
+                      onChange={(e) => {
+                        const nextVal = e.target.value
+                          ? isoDateToSpanish(e.target.value)
+                          : '';
+                        const range = nextDateRange(
+                          'from',
+                          nextVal,
+                          draftFilters.publicationDateFrom,
+                          draftFilters.publicationDateTo
+                        );
+                        onChange({
+                          ...draftFilters,
+                          ...range,
+                        });
+                      }}
+                      className="h-11 w-full rounded-lg border border-[#cfd6df] bg-white px-3 pr-8 text-sm font-semibold text-[#0f2342] tabular-nums focus:border-[#0f2342] focus:outline-none"
+                    />
+                    {draftFilters.publicationDateFrom && (
+                      <button
+                        type="button"
+                        aria-label="Limpiar fecha desde"
+                        onClick={() =>
+                          onChange({
+                            ...draftFilters,
+                            publicationDateFrom: '',
+                          })
+                        }
+                        className="absolute right-2 rounded p-1 text-[#64748b] hover:bg-[#f1f5f9] hover:text-[#0f2342]"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor={`date-to-${idSuffix}`}
+                    className="mb-1 block text-xs font-semibold text-[#4f6278]"
+                  >
+                    Fecha hasta
+                  </label>
+                  <div className="relative flex items-center">
+                    <input
+                      id={`date-to-${idSuffix}`}
+                      type="date"
+                      value={spanishDateToIso(draftFilters.publicationDateTo)}
+                      min={
+                        spanishDateToIso(draftFilters.publicationDateFrom) ||
+                        undefined
+                      }
+                      onChange={(e) => {
+                        const nextVal = e.target.value
+                          ? isoDateToSpanish(e.target.value)
+                          : '';
+                        const range = nextDateRange(
+                          'to',
+                          nextVal,
+                          draftFilters.publicationDateFrom,
+                          draftFilters.publicationDateTo
+                        );
+                        onChange({
+                          ...draftFilters,
+                          ...range,
+                        });
+                      }}
+                      className="h-11 w-full rounded-lg border border-[#cfd6df] bg-white px-3 pr-8 text-sm font-semibold text-[#0f2342] tabular-nums focus:border-[#0f2342] focus:outline-none"
+                    />
+                    {draftFilters.publicationDateTo && (
+                      <button
+                        type="button"
+                        aria-label="Limpiar fecha hasta"
+                        onClick={() =>
+                          onChange({
+                            ...draftFilters,
+                            publicationDateTo: '',
+                          })
+                        }
+                        className="absolute right-2 rounded p-1 text-[#64748b] hover:bg-[#f1f5f9] hover:text-[#0f2342]"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+          </AccordionRow>
+        </div>
+
+        {/* Visibilidad de anuncios gestionados */}
+        <fieldset className="min-w-0 w-full rounded-lg border border-[#d6dee8] bg-[#f8fafc] p-3">
+          <legend className="sr-only">
+            Ocultar anuncios por estado
+          </legend>
+          <div className="space-y-2.5" data-tour="filters-hide-status">
+            <label data-tour="filter-hide-contacted" className="flex cursor-pointer items-start justify-between gap-2 text-xs font-bold tracking-wide text-[#0f2342] select-none rounded px-0.5">
+              <span className="flex min-w-0 flex-1 items-start gap-2">
+                <input
+                  type="checkbox"
+                  checked={draftFilters.hideContacted}
+                  onChange={(e) =>
+                    onChange({
+                      ...draftFilters,
+                      hideContacted: e.target.checked,
+                    })
+                  }
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded border-[#9aa9bc] accent-[#0f2342]"
+                />
+                <span className="min-w-0 break-words leading-tight">OCULTAR CONTACTADOS</span>
+              </span>
+              {facetCounts && (
+                <span className="shrink-0 text-xs font-bold text-[#475569] tabular-nums">
+                  ({facetCounts.contacted})
+                </span>
+              )}
+            </label>
+
+            {onDraftHideNoAnswerChange && (
+              <label data-tour="filter-hide-no-answer" className="flex cursor-pointer items-start justify-between gap-2 text-xs font-bold tracking-wide text-[#0f2342] select-none rounded px-0.5">
+                <span className="flex min-w-0 flex-1 items-start gap-2">
+                  <input
+                    type="checkbox"
+                    checked={draftHideNoAnswer}
+                    onChange={(e) => onDraftHideNoAnswerChange(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 shrink-0 rounded border-[#9aa9bc] accent-[#0f2342]"
+                  />
+                  <span className="min-w-0 break-words leading-tight">OCULTAR NO CONTESTA</span>
+                </span>
+                {facetCounts && (
+                  <span className="shrink-0 text-xs font-bold text-[#475569] tabular-nums">
+                    ({facetCounts.noAnswer ?? 0})
+                  </span>
+                )}
+              </label>
+            )}
+
+            <label data-tour="filter-hide-discarded" className="flex cursor-pointer items-start justify-between gap-2 text-xs font-bold tracking-wide text-[#0f2342] select-none rounded px-0.5">
+              <span className="flex min-w-0 flex-1 items-start gap-2">
+                <input
+                  type="checkbox"
+                  checked={draftFilters.hideDiscarded}
+                  onChange={(e) =>
+                    onChange({
+                      ...draftFilters,
+                      hideDiscarded: e.target.checked,
+                    })
+                  }
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded border-[#9aa9bc] accent-[#0f2342]"
+                />
+                <span className="min-w-0 break-words leading-tight">OCULTAR DESCARTADOS</span>
+              </span>
+              {facetCounts && (
+                <span className="shrink-0 text-xs font-bold text-[#475569] tabular-nums">
+                  ({facetCounts.discarded})
+                </span>
+              )}
+            </label>
+
+            <label data-tour="filter-hide-unavailable" className="flex cursor-pointer items-start justify-between gap-2 text-xs font-bold tracking-wide text-[#0f2342] select-none rounded px-0.5">
+              <span className="flex min-w-0 flex-1 items-start gap-2">
+                <input
+                  type="checkbox"
+                  checked={draftFilters.hideUnavailable}
+                  onChange={(e) =>
+                    onChange({
+                      ...draftFilters,
+                      hideUnavailable: e.target.checked,
+                    })
+                  }
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded border-[#9aa9bc] accent-[#0f2342]"
+                />
+                <span className="min-w-0 break-words leading-tight">OCULTAR NO DISPONIBLES</span>
+              </span>
+              {facetCounts && (
+                <span className="shrink-0 text-xs font-bold text-[#475569] tabular-nums">
+                  ({facetCounts.unavailable})
+                </span>
+              )}
+            </label>
+
+            {onDraftHideRejectedChange && (
+              <label data-tour="filter-hide-rejected" className="flex cursor-pointer items-start justify-between gap-2 text-xs font-bold tracking-wide text-[#0f2342] select-none rounded px-0.5">
+                <span className="flex min-w-0 flex-1 items-start gap-2">
+                  <input
+                    type="checkbox"
+                    checked={draftHideRejected}
+                    onChange={(e) => onDraftHideRejectedChange(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 shrink-0 rounded border-[#9aa9bc] accent-[#0f2342]"
+                  />
+                  <span className="min-w-0 break-words leading-tight">OCULTAR ME RECHAZA</span>
+                </span>
+                {facetCounts && (
+                  <span className="shrink-0 text-xs font-bold text-[#475569] tabular-nums">
+                    ({facetCounts.rejected ?? 0})
+                  </span>
+                )}
+              </label>
+            )}
+
+            <label
+              data-tour="filter-hide-hidden-agency"
+              data-testid="filter-hide-hidden-agency"
+              className="flex cursor-pointer items-start justify-between gap-2 text-xs font-bold tracking-wide text-[#0f2342] select-none rounded px-0.5"
+            >
+              <span className="flex min-w-0 flex-1 items-start gap-2">
+                <input
+                  type="checkbox"
+                  checked={Boolean(draftFilters.hideHiddenAgencies)}
+                  onChange={(e) =>
+                    onChange({
+                      ...draftFilters,
+                      hideHiddenAgencies: e.target.checked,
+                    })
+                  }
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded border-[#9aa9bc] accent-[#0f2342]"
+                />
+                <span className="min-w-0 break-words leading-tight">
+                  OCULTAR INMOBILIARIA ENCUBIERTA
+                </span>
+              </span>
+              {facetCounts && (
+                <span className="shrink-0 text-xs font-bold text-[#475569] tabular-nums">
+                  ({facetCounts.hiddenAgencies ?? 0})
+                </span>
+              )}
+            </label>
+
+            {!embeddedInModal && (
+              <div className="border-t border-[#e2e8f0] pt-2.5">
+                <label data-tour="filter-only-favorites" className="flex cursor-pointer items-start justify-between gap-2 text-xs font-bold tracking-wide text-[#0f2342] select-none rounded px-0.5">
+                  <span className="flex min-w-0 flex-1 items-start gap-2">
+                    <input
+                      type="checkbox"
+                      checked={draftFilters.onlyFavorites}
+                      onChange={(e) =>
+                        onChange({
+                          ...draftFilters,
+                          onlyFavorites: e.target.checked,
+                        })
+                      }
+                      className="mt-0.5 h-4 w-4 shrink-0 rounded border-[#9aa9bc] accent-[#ff4d36]"
+                    />
+                    <span className="min-w-0 break-words leading-tight">SOLO FAVORITOS</span>
+                  </span>
+                  <span className="shrink-0 text-xs font-bold text-[#475569] tabular-nums">
+                    ({facetCounts ? facetCounts.favorites : favoritesCount})
+                  </span>
+                </label>
+              </div>
+            )}
+
+            <div
+              data-tour="filters-verification"
+              className="space-y-2 border-t border-[#e2e8f0] pt-2.5"
+            >
+              <p className="text-[11px] font-bold tracking-wide text-[#0f2342] uppercase">
+                Verificación y contacto
+              </p>
+
+              <label data-tour="filter-only-verified" className="flex cursor-pointer items-start justify-between gap-2 text-xs font-bold tracking-wide text-[#065f46] select-none rounded px-0.5">
+                <span className="flex min-w-0 flex-1 items-start gap-2">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(draftFilters.onlyVerified)}
+                    onChange={(e) =>
+                      onChange({
+                        ...draftFilters,
+                        onlyVerified: e.target.checked,
+                      })
+                    }
+                    className="mt-0.5 h-4 w-4 shrink-0 rounded border-[#9aa9bc] accent-[#0b7a4b]"
+                  />
+                  <span className="min-w-0 break-words leading-tight">ANUNCIO VERIFICADO</span>
+                </span>
+                {facetCounts?.verified !== undefined && (
+                  <span className="shrink-0 text-xs font-bold text-[#475569] tabular-nums">
+                    ({facetCounts.verified})
+                  </span>
+                )}
+              </label>
+
+              <label data-tour="filter-only-whatsapp" className="flex cursor-pointer items-start justify-between gap-2 text-xs font-bold tracking-wide text-[#0f2342] select-none rounded px-0.5">
+                <span className="flex min-w-0 flex-1 items-start gap-2">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(draftFilters.onlyWhatsAppContactable)}
+                    onChange={(e) =>
+                      onChange({
+                        ...draftFilters,
+                        onlyWhatsAppContactable: e.target.checked,
+                      })
+                    }
+                    className="mt-0.5 h-4 w-4 shrink-0 rounded border-[#9aa9bc] accent-[#25D366]"
+                  />
+                  <span className="min-w-0 break-words leading-tight">CONTACTABLE POR WHATSAPP</span>
+                </span>
+                {facetCounts?.whatsappContactable !== undefined && (
+                  <span className="shrink-0 text-xs font-bold text-[#475569] tabular-nums">
+                    ({facetCounts.whatsappContactable})
+                  </span>
+                )}
+              </label>
+
+              <label data-tour="filter-only-replies" className="flex cursor-pointer items-start justify-between gap-2 text-xs font-bold tracking-wide text-[#0f2342] select-none rounded px-0.5">
+                <span className="flex min-w-0 flex-1 items-start gap-2">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(draftFilters.onlyOwnerReplies)}
+                    onChange={(e) =>
+                      onChange({
+                        ...draftFilters,
+                        onlyOwnerReplies: e.target.checked,
+                      })
+                    }
+                    className="mt-0.5 h-4 w-4 shrink-0 rounded border-[#9aa9bc] accent-[#0073b7]"
+                  />
+                  <span className="min-w-0 break-words leading-tight">EL PROPIETARIO RESPONDE</span>
+                </span>
+                {facetCounts?.ownerReplies !== undefined && (
+                  <span className="shrink-0 text-xs font-bold text-[#475569] tabular-nums">
+                    ({facetCounts.ownerReplies})
+                  </span>
+                )}
+              </label>
+            </div>
+
+            <div data-tour="filter-owner-repeat" className="border-t border-[#e2e8f0] pt-2.5">
+              <label
+                htmlFor={`owner-repeat-filter-${idSuffix}`}
+                className="mb-1.5 block text-[11px] font-bold tracking-wide text-[#0f2342] uppercase"
+              >
+                Teléfonos repetidos
+              </label>
+              <select
+                id={`owner-repeat-filter-${idSuffix}`}
+                value={draftFilters.ownerRepeatFilter}
+                onChange={(e) =>
+                  onChange({
+                    ...draftFilters,
+                    ownerRepeatFilter: e.target.value as OwnerRepeatFilter,
+                  })
+                }
+                className="h-10 w-full rounded-lg border border-[#cfd6df] bg-white px-2.5 text-xs font-semibold text-[#0f2342] focus:border-[#0f2342] focus:outline-none"
+              >
+                <option value="all">
+                  Mostrar todos
+                  {facetCounts ? ` (${facetCounts.ownerAll})` : ''}
+                </option>
+                <option value="unique">
+                  Solo 1 anuncio por teléfono
+                  {facetCounts ? ` (${facetCounts.ownerUnique})` : ''}
+                </option>
+                <option value="repeated">
+                  Solo propietarios repetidos
+                  {facetCounts
+                    ? ` (${facetCounts.ownerRepeated})`
+                    : repeatedOwnersCount > 0
+                    ? ` (${repeatedOwnersCount})`
+                    : ''}
+                </option>
+              </select>
+            </div>
+
+            <div data-tour="filter-photo" className="space-y-2 border-t border-[#e2e8f0] pt-2.5">
+              <label className="flex cursor-pointer items-start justify-between gap-2 text-xs font-bold tracking-wide text-[#0f2342] select-none rounded px-0.5">
+                <span className="flex min-w-0 flex-1 items-start gap-2">
+                  <input
+                    type="checkbox"
+                    data-testid="only-with-photos-checkbox"
+                    checked={draftFilters.photoFilter === 'with'}
+                    onChange={(e) =>
+                      onChange({
+                        ...draftFilters,
+                        photoFilter: e.target.checked ? 'with' : 'all',
+                      })
+                    }
+                    className="mt-0.5 h-4 w-4 shrink-0 rounded border-[#9aa9bc] accent-[#0f2342]"
+                  />
+                  <span className="min-w-0 break-words leading-tight">SOLO ANUNCIOS CON FOTO (SÍ)</span>
+                </span>
+                {facetCounts?.photoWith !== undefined && (
+                  <span className="shrink-0 text-xs font-bold text-[#475569] tabular-nums">
+                    ({facetCounts.photoWith})
+                  </span>
+                )}
+              </label>
+
+              <label
+                htmlFor={`photo-filter-${idSuffix}`}
+                className="mb-1 block text-[11px] font-bold tracking-wide text-[#0f2342] uppercase"
+              >
+                Anuncios con foto SI o NO
+              </label>
+              <select
+                id={`photo-filter-${idSuffix}`}
+                data-testid="photo-filter-select"
+                value={draftFilters.photoFilter || 'all'}
+                onChange={(e) =>
+                  onChange({
+                    ...draftFilters,
+                    photoFilter: e.target.value as PhotoFilter,
+                  })
+                }
+                className="h-10 w-full rounded-lg border border-[#cfd6df] bg-white px-2.5 text-xs font-semibold text-[#0f2342] focus:border-[#0f2342] focus:outline-none"
+              >
+                <option value="all">
+                  Mostrar todos
+                  {facetCounts?.photoAll !== undefined ? ` (${facetCounts.photoAll})` : ''}
+                </option>
+                <option value="with">
+                  Sí (con foto)
+                  {facetCounts?.photoWith !== undefined ? ` (${facetCounts.photoWith})` : ''}
+                </option>
+                <option value="without">
+                  No (sin foto)
+                  {facetCounts?.photoWithout !== undefined ? ` (${facetCounts.photoWithout})` : ''}
+                </option>
+              </select>
+            </div>
+          </div>
+        </fieldset>
+
+        {/* Búsqueda directa por teléfono o referencia (omite el resto de filtros) */}
+        {!embeddedInModal && (
+          <div
+            data-tour="filters-direct-search"
+            className="space-y-3 rounded-lg border border-[#d6dee8] bg-[#f8fafc] p-3"
+          >
+            <p className="text-xs leading-snug font-semibold text-[#4f6278]">
+              Se omitirán filtros para encontrar directamente el anuncio.
+            </p>
+
+            <div data-tour="filter-direct-phone">
+              <label
+                htmlFor={`phone-search-${idSuffix}`}
+                className="mb-1.5 block text-sm font-medium text-[#0f2342]"
+              >
+                Teléfono del propietario
+              </label>
+              <input
+                id={`phone-search-${idSuffix}`}
+                type="search"
+                inputMode="tel"
+                value={draftFilters.phoneQuery}
+                onChange={(e) =>
+                  onChange({
+                    ...draftFilters,
+                    phoneQuery: e.target.value,
+                  })
+                }
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    onApply();
+                  }
+                }}
+                placeholder="Ej.: +34 612 345 678"
+                className="h-11 w-full rounded-lg border border-[#d6dee8] bg-white px-3.5 text-sm text-[#0f2342] placeholder:text-[#9aa7b6] focus:border-[#0f2342] focus:outline-none"
+              />
+            </div>
+
+            <div data-tour="filter-direct-ref">
+              <label
+                htmlFor={`reference-search-${idSuffix}`}
+                className="mb-1.5 block text-sm font-medium text-[#0f2342]"
+              >
+                Referencia RastreaPisos
+              </label>
+              <input
+                id={`reference-search-${idSuffix}`}
+                type="search"
+                value={draftFilters.referenceQuery}
+                onChange={(e) =>
+                  onChange({
+                    ...draftFilters,
+                    referenceQuery: e.target.value,
+                  })
+                }
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    onApply();
+                  }
+                }}
+                placeholder="Ej.: RP-0001 o 12"
+                className="h-11 w-full rounded-lg border border-[#d6dee8] bg-white px-3.5 text-sm text-[#0f2342] placeholder:text-[#9aa7b6] focus:border-[#0f2342] focus:outline-none"
+              />
+            </div>
+          </div>
+        )}
+
+        <p className="text-xs leading-relaxed text-[#5c6f84]">
+          Los anuncios alquilados siempre se ocultan del listado. Revísalos en
+          Mi cuenta.
+        </p>
+
+        {!embeddedInModal && (
+          <div
+            className={`space-y-2.5 ${
+              isMobileDrawer
+                ? 'sticky bottom-0 -mx-4 -mb-4 rounded-b-xl border-t border-[#e2e8f0] bg-white px-4 py-3.5 shadow-[0_-4px_12px_rgba(15,35,66,0.06)]'
+                : 'pt-1'
+            }`}
+          >
+            <button
+              type="button"
+              onClick={onApply}
+              className="h-11 w-full rounded-lg bg-[#ff4d36] px-4 text-sm font-bold tracking-wide text-white tabular-nums transition-colors hover:bg-[#e63e28]"
+            >
+              {facetCounts
+                ? `APLICAR FILTROS (${facetCounts.total})`
+                : 'APLICAR FILTROS'}
+            </button>
+            <button
+              type="button"
+              onClick={onHide}
+              className="h-11 w-full rounded-lg border border-[#cfd6df] bg-white px-4 text-sm font-bold tracking-wide text-[#0f2342] transition-colors hover:bg-[#f8fafc]"
+            >
+              OCULTAR FILTROS
+            </button>
+            {hasActiveFilter && (
+              <button
+                type="button"
+                onClick={onReset}
+                className="w-full py-1 text-center text-xs font-semibold text-[#5c6f84] underline-offset-2 hover:text-[#0f2342] hover:underline"
+              >
+                Limpiar filtros
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </aside>
+  );
+}
