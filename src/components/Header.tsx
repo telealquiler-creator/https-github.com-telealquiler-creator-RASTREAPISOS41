@@ -124,7 +124,7 @@ const VIEW_TITLES: Record<AppView, string> = {
   tickets: 'Soporte · Mis tickets de ayuda (info@rastreapisos.com)',
   'ficha-anuncio': 'Ficha completa de anuncio',
   hipoteca: 'Calculadora hipotecaria · Simulador de cuotas y capacidad',
-  inicio: '',
+  inicio: BUSCAR_BANNER_PHRASES[0],
   'valora-tu-casa': 'Valora tu casa · Tasación orientativa con datos reales del catálogo',
   compradores: 'Compradores e inquilinos que buscan · Vivienda y habitación',
   'publicar-gratis': 'Publica tu anuncio gratis en 3 pasos',
@@ -287,14 +287,15 @@ export function Header({
     return () => window.clearInterval(timer);
   }, [premiumRemainingMs]);
 
+  const usesRotatingBanner = currentView === 'buscar' || currentView === 'inicio';
   const [bannerPhraseIdx, setBannerPhraseIdx] = useState(0);
   useEffect(() => {
-    if (currentView !== 'buscar') return;
+    if (!usesRotatingBanner) return;
     const timer = window.setInterval(() => {
       setBannerPhraseIdx((prev) => (prev + 1) % BUSCAR_BANNER_PHRASES.length);
     }, 4500);
     return () => window.clearInterval(timer);
-  }, [currentView]);
+  }, [usesRotatingBanner]);
 
   const livePremiumLabel =
     typeof premiumRemainingMs === 'number'
@@ -1692,29 +1693,28 @@ export function Header({
         </div>
       </header>
 
-      {/* Clean navy title band — includes full tour button & persistent admin "Ver como" switcher on all views */}
+      {/* Clean navy title band — rotating headline on Inicio & Buscar + full tour button */}
       <div className="bg-[#06143d] text-white">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-center gap-x-5 gap-y-1.5 px-3 py-2 text-center sm:px-5">
           {(() => {
-            const bannerTitle =
-              currentView === 'buscar'
-                ? BUSCAR_BANNER_PHRASES[bannerPhraseIdx]
-                : currentView === 'perfil' && !isAdmin
-                ? 'Perfil de usuario'
-                : currentView === 'facturas' && isPartnerRestrictedRole
-                ? 'Cobros'
-                : currentView === 'visitas'
-                ? 'Calendario de citas'
-                : currentView === 'crm'
-                ? crmLabel
-                : VIEW_TITLES[currentView];
+            const bannerTitle = usesRotatingBanner
+              ? BUSCAR_BANNER_PHRASES[bannerPhraseIdx]
+              : currentView === 'perfil' && !isAdmin
+              ? 'Perfil de usuario'
+              : currentView === 'facturas' && isPartnerRestrictedRole
+              ? 'Cobros'
+              : currentView === 'visitas'
+              ? 'Calendario de citas'
+              : currentView === 'crm'
+              ? crmLabel
+              : VIEW_TITLES[currentView];
             if (!bannerTitle) return null;
             return (
               <p
-                key={currentView === 'buscar' ? `buscar-${bannerPhraseIdx}` : currentView}
+                key={usesRotatingBanner ? `rotating-${bannerPhraseIdx}` : currentView}
                 data-testid="header-banner-title"
                 className={
-                  currentView === 'buscar'
+                  usesRotatingBanner
                     ? 'text-center font-display text-[15px] leading-tight font-extrabold tracking-tight text-white transition-opacity duration-300 sm:text-[18px] md:text-[20px] lg:text-[22px]'
                     : 'text-center text-xs font-semibold sm:text-[13px]'
                 }
@@ -1734,116 +1734,6 @@ export function Header({
                 <span>FAQ / Blogs</span>
               </button>
             )}
-            {adminRoleSwitch && (() => {
-              const activeOption =
-                ROLE_SWITCH_OPTIONS.find((opt) => opt.value === adminRoleSwitch.value) ??
-                ROLE_SWITCH_OPTIONS[0];
-              return (
-                <div className="relative flex items-center gap-2" ref={roleSwitchRef}>
-                  <span
-                    id="admin-view-as-label"
-                    className="whitespace-nowrap text-[11px] font-bold tracking-wide text-[#cbd5e1] uppercase"
-                  >
-                    Ver como:
-                  </span>
-                  <button
-                    id="admin-view-as-select"
-                    type="button"
-                    data-testid="admin-view-as-trigger"
-                    aria-labelledby="admin-view-as-label admin-view-as-select"
-                    aria-haspopup="listbox"
-                    aria-expanded={roleSwitchOpen}
-                    onClick={() => setRoleSwitchOpen((prev) => !prev)}
-                    className={`inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-md border px-2 text-xs font-extrabold shadow-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${getRoleBadgeClasses(
-                      activeOption.roleLabel,
-                      activeOption.isPremium
-                    )}`}
-                  >
-                    <span
-                      aria-hidden="true"
-                      className={`h-2 w-2 shrink-0 rounded-full ${getRoleDotClass(
-                        activeOption.roleLabel,
-                        activeOption.isPremium
-                      )}`}
-                    />
-                    <span>{activeOption.label}</span>
-                    <span
-                      aria-hidden="true"
-                      className={`ml-0.5 inline-block text-[9px] leading-none transition-transform duration-150 ${
-                        roleSwitchOpen ? 'rotate-180' : ''
-                      }`}
-                    >
-                      ▼
-                    </span>
-                  </button>
-                  {onPreviewFiltersOnboarding && (
-                    <button
-                      type="button"
-                      data-testid="header-preview-filters-onboarding-btn"
-                      onClick={() => {
-                        setRoleSwitchOpen(false);
-                        setMenuOpen(false);
-                        onPreviewFiltersOnboarding();
-                      }}
-                      title="Abrir vista previa de la pantalla inicial de guardar filtros"
-                      className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md border border-[#fde68a]/60 bg-[#f59e0b]/20 px-2.5 text-[11px] font-extrabold text-[#fef3c7] transition-all hover:border-[#f59e0b] hover:bg-[#f59e0b] hover:text-[#06143d]"
-                    >
-                      <span>Ver filtros iniciales</span>
-                    </button>
-                  )}
-                  {roleSwitchOpen && (
-                    <div
-                      role="listbox"
-                      aria-labelledby="admin-view-as-label"
-                      data-testid="admin-view-as-listbox"
-                      className="absolute top-full left-1/2 z-50 mt-1.5 max-h-[65dvh] w-52 max-w-[calc(100dvw-1.5rem)] -translate-x-1/2 overflow-y-auto rounded-xl border border-[#e2e8f0] bg-white p-1.5 text-left shadow-xl sm:left-0 sm:translate-x-0"
-                    >
-                      {ROLE_SWITCH_OPTIONS.map((opt) => {
-                        const isSelected = opt.value === activeOption.value;
-                        return (
-                          <button
-                            key={opt.value}
-                            role="option"
-                            aria-selected={isSelected}
-                            type="button"
-                            data-value={opt.value}
-                            data-testid={`admin-view-as-option-${opt.value}`}
-                            onClick={() => {
-                              setRoleSwitchOpen(false);
-                              adminRoleSwitch.onChange(opt.role, opt.plan);
-                            }}
-                            className={`mb-1 flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-xs font-extrabold transition-all last:mb-0 ${getRoleBadgeClasses(
-                              opt.roleLabel,
-                              opt.isPremium
-                            )} ${
-                              isSelected
-                                ? 'ring-2 ring-[#0f2342]/35 shadow-sm'
-                                : 'hover:scale-[1.01] hover:ring-2 hover:ring-[#0f2342]/20 hover:brightness-90'
-                            }`}
-                          >
-                            <span className="flex items-center gap-2">
-                              <span
-                                aria-hidden="true"
-                                className={`h-2 w-2 shrink-0 rounded-full ${getRoleDotClass(
-                                  opt.roleLabel,
-                                  opt.isPremium
-                                )}`}
-                              />
-                              <span>{opt.label}</span>
-                            </span>
-                            {isSelected && (
-                              <span aria-hidden="true" className="text-[11px] font-black">
-                                ✓
-                              </span>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              );
-            })()}
             {onOpenFullTour && (
               <button
                 type="button"
@@ -1859,6 +1749,139 @@ export function Header({
           </div>
         </div>
       </div>
+
+      {/* Admin-only preview strip — never rendered for visitors or regular registered users */}
+      {adminRoleSwitch && (() => {
+        const activeOption =
+          ROLE_SWITCH_OPTIONS.find((opt) => opt.value === adminRoleSwitch.value) ??
+          ROLE_SWITCH_OPTIONS[0];
+        return (
+          <div
+            data-testid="admin-preview-bar"
+            className="border-t border-white/10 bg-[#0b1f4d] text-white"
+          >
+            <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-center gap-2 px-3 py-1.5 sm:px-5">
+              <div className="relative flex flex-wrap items-center justify-center gap-2" ref={roleSwitchRef}>
+                <span
+                  id="admin-view-as-label"
+                  title="Solo visible para cuentas de administrador. Los usuarios registrados nunca ven esta barra."
+                  className="whitespace-nowrap text-[11px] font-bold tracking-wide text-[#fde68a] uppercase"
+                >
+                  Solo admin · Ver como:
+                </span>
+                <button
+                  id="admin-view-as-select"
+                  type="button"
+                  data-testid="admin-view-as-trigger"
+                  aria-labelledby="admin-view-as-label admin-view-as-select"
+                  aria-haspopup="listbox"
+                  aria-expanded={roleSwitchOpen}
+                  onClick={() => setRoleSwitchOpen((prev) => !prev)}
+                  className={`inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-md border px-2 text-xs font-extrabold shadow-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${getRoleBadgeClasses(
+                    activeOption.roleLabel,
+                    activeOption.isPremium
+                  )}`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`h-2 w-2 shrink-0 rounded-full ${getRoleDotClass(
+                      activeOption.roleLabel,
+                      activeOption.isPremium
+                    )}`}
+                  />
+                  <span>{activeOption.label}</span>
+                  <span
+                    aria-hidden="true"
+                    className={`ml-0.5 inline-block text-[9px] leading-none transition-transform duration-150 ${
+                      roleSwitchOpen ? 'rotate-180' : ''
+                    }`}
+                  >
+                    ▼
+                  </span>
+                </button>
+                {activeOption.role !== 'central' && (
+                  <button
+                    type="button"
+                    data-testid="admin-return-to-central-btn"
+                    onClick={() => {
+                      setRoleSwitchOpen(false);
+                      adminRoleSwitch.onChange('central', 'premium');
+                    }}
+                    className="inline-flex h-7 items-center whitespace-nowrap rounded-md border border-white/25 bg-white/10 px-2.5 text-[11px] font-extrabold text-white transition-colors hover:bg-white/20"
+                  >
+                    Volver a Admin
+                  </button>
+                )}
+                {onPreviewFiltersOnboarding && (
+                  <button
+                    type="button"
+                    data-testid="header-preview-filters-onboarding-btn"
+                    onClick={() => {
+                      setRoleSwitchOpen(false);
+                      setMenuOpen(false);
+                      onPreviewFiltersOnboarding();
+                    }}
+                    title="Abrir vista previa de la pantalla inicial de guardar filtros"
+                    className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md border border-[#fde68a]/60 bg-[#f59e0b]/20 px-2.5 text-[11px] font-extrabold text-[#fef3c7] transition-all hover:border-[#f59e0b] hover:bg-[#f59e0b] hover:text-[#06143d]"
+                  >
+                    <span>Ver filtros iniciales</span>
+                  </button>
+                )}
+                {roleSwitchOpen && (
+                  <div
+                    role="listbox"
+                    aria-labelledby="admin-view-as-label"
+                    data-testid="admin-view-as-listbox"
+                    className="absolute top-full left-1/2 z-50 mt-1.5 max-h-[65dvh] w-52 max-w-[calc(100dvw-1.5rem)] -translate-x-1/2 overflow-y-auto rounded-xl border border-[#e2e8f0] bg-white p-1.5 text-left shadow-xl sm:left-0 sm:translate-x-0"
+                  >
+                    {ROLE_SWITCH_OPTIONS.map((opt) => {
+                      const isSelected = opt.value === activeOption.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          role="option"
+                          aria-selected={isSelected}
+                          type="button"
+                          data-value={opt.value}
+                          data-testid={`admin-view-as-option-${opt.value}`}
+                          onClick={() => {
+                            setRoleSwitchOpen(false);
+                            adminRoleSwitch.onChange(opt.role, opt.plan);
+                          }}
+                          className={`mb-1 flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-xs font-extrabold transition-all last:mb-0 ${getRoleBadgeClasses(
+                            opt.roleLabel,
+                            opt.isPremium
+                          )} ${
+                            isSelected
+                              ? 'ring-2 ring-[#0f2342]/35 shadow-sm'
+                              : 'hover:scale-[1.01] hover:ring-2 hover:ring-[#0f2342]/20 hover:brightness-90'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2">
+                            <span
+                              aria-hidden="true"
+                              className={`h-2 w-2 shrink-0 rounded-full ${getRoleDotClass(
+                                opt.roleLabel,
+                                opt.isPremium
+                              )}`}
+                            />
+                            <span>{opt.label}</span>
+                          </span>
+                          {isSelected && (
+                            <span aria-hidden="true" className="text-[11px] font-black">
+                              ✓
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Show admin last update date or orange enjoyment countdown on narrow/laptop widths */}
       {lastNewItemsAt && (
