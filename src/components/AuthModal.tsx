@@ -583,21 +583,15 @@ export function AuthModal({
               </p>
 
               {isGoogleBusy && (
-                <div className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs leading-relaxed text-amber-900">
-                  <p>
-                    Completa el acceso en la ventana de Google. Si aparece{' '}
-                    <strong>Error 403: access_denied</strong>, la app sigue en
-                    modo Pruebas en Google Cloud: añade tu correo como usuario
-                    de prueba o publica la app, o entra ahora con correo y
-                    contraseña.
-                  </p>
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#d6dee8] bg-[#f8fafc] px-3.5 py-2 text-xs text-[#4f6278]">
+                  <span>Completa el acceso en la ventana de Google.</span>
                   <button
                     type="button"
                     onClick={() => {
                       setOpeningGoogle(false);
                       onCancelGoogleSignIn();
                     }}
-                    className="mt-1.5 font-bold text-[#b45309] underline underline-offset-2 hover:text-[#78350f]"
+                    className="font-semibold text-[#0f2342] underline underline-offset-2 hover:text-[#ff4d36]"
                   >
                     Cancelar espera y reintentar
                   </button>
@@ -947,21 +941,15 @@ export function AuthModal({
                 </p>
 
                 {isGoogleBusy && (
-                  <div className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs leading-relaxed text-amber-900">
-                    <p>
-                      Completa el acceso en la ventana de Google. Si aparece{' '}
-                      <strong>Error 403: access_denied</strong>, la app sigue en
-                      modo Pruebas en Google Cloud: añade tu correo como usuario
-                      de prueba o publica la app, o regístrate ahora con correo
-                      y contraseña arriba.
-                    </p>
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#d6dee8] bg-[#f8fafc] px-3.5 py-2 text-xs text-[#4f6278]">
+                    <span>Completa el acceso en la ventana de Google.</span>
                     <button
                       type="button"
                       onClick={() => {
                         setOpeningGoogle(false);
                         onCancelGoogleSignIn();
                       }}
-                      className="mt-1.5 font-bold text-[#b45309] underline underline-offset-2 hover:text-[#78350f]"
+                      className="font-semibold text-[#0f2342] underline underline-offset-2 hover:text-[#ff4d36]"
                     >
                       Cancelar espera y reintentar
                     </button>
