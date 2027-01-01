@@ -28,8 +28,26 @@ test('parseNaturalSearchQuery detects Venta and k-notation prices', () => {
 test('isAgencySuspectAdvertiser flags corporate names and leaves private owners alone', () => {
   assert.equal(isAgencySuspectAdvertiser('Inmobiliaria Soluciones SL'), true);
   assert.equal(isAgencySuspectAdvertiser('Fincas del Turia'), true);
+  assert.equal(isAgencySuspectAdvertiser('Inmoturia'), true);
+  assert.equal(isAgencySuspectAdvertiser('VALPA HOMES'), true);
+  assert.equal(isAgencySuspectAdvertiser('RIALFGROUP'), true);
+  assert.equal(isAgencySuspectAdvertiser('ROOM RENT'), true);
+  assert.equal(isAgencySuspectAdvertiser('Propiedades - Madori Arquitectos'), true);
+  assert.equal(isAgencySuspectAdvertiser('ROMERO INMUEBLES'), true);
+  assert.equal(isAgencySuspectAdvertiser('Viviendas La Safor'), true);
+  assert.equal(isAgencySuspectAdvertiser('Morvan Inversion'), true);
+  assert.equal(isAgencySuspectAdvertiser('Haus Holding'), true);
+  assert.equal(isAgencySuspectAdvertiser('TOGARA BUSINESS'), true);
+  assert.equal(isAgencySuspectAdvertiser('ROOMIA'), true);
+  assert.equal(isAgencySuspectAdvertiser('eurocall solutions'), true);
   assert.equal(isAgencySuspectAdvertiser('María'), false);
   assert.equal(isAgencySuspectAdvertiser('Fco'), false);
+  assert.equal(isAgencySuspectAdvertiser('Isa'), false);
+  assert.equal(isAgencySuspectAdvertiser('Luisa'), false);
+  assert.equal(isAgencySuspectAdvertiser('Rosa'), false);
+  assert.equal(isAgencySuspectAdvertiser('Teresa'), false);
+  assert.equal(isAgencySuspectAdvertiser('Omar Lorente'), false);
+  assert.equal(isAgencySuspectAdvertiser('Sergio Casas'), false);
 });
 
 test('parseNaturalSearchQuery matches cities regardless of accent presence or direction', () => {

@@ -214,8 +214,12 @@ export function saveLastNaturalSearch(entry: SavedNaturalSearchEntry): void {
 
 export function isAgencySuspectAdvertiser(advertiserName?: string): boolean {
   if (!advertiserName) return false;
-  const n = stripAccents(advertiserName.toLowerCase());
-  return /\b(inmobiliaria|inmo|real estate|fincas|grupo|gestion|gestiones|agencia|soluciones|servicios|consultoria|properties|sl|s\.l\.|sa|s\.a\.)\b/.test(
-    n
+  const n = stripAccents(advertiserName.toLowerCase()).trim();
+  return (
+    /\binmo[a-z0-9]*/.test(n) ||
+    /[a-z0-9]+group\b/.test(n) ||
+    /\b(real estate|fincas|grupo|group|gestion|gestiones|agencia|soluciones|solutions|servicios|consultoria|asesoria|asesores|broker|properties|propiedades|bienes raices|inmueble|inmuebles|viviendas|homes|estates|flats|rooms|roomia|room rent|finance|capital|inversion|inversiones|holding|holdings|business|arquitectos|sl|s\.l\.|slu|s\.l\.u\.|sa|s\.a\.)\b/.test(
+      n
+    )
   );
 }

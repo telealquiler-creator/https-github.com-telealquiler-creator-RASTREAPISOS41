@@ -1112,6 +1112,7 @@ export default function App() {
     loadUserAlerts('guest')
   );
   const [premiumOnboardingOpen, setPremiumOnboardingOpen] = useState(false);
+  const [onboardingPrefsCheckedUid, setOnboardingPrefsCheckedUid] = useState<string | null>(null);
   const previewOnboardingRestoreRef = useRef<{
     filters: FilterState;
     operations: string[];
@@ -2874,6 +2875,7 @@ export default function App() {
       // Structured error already logged inside handleFirestoreError; keep local cache visible.
     } finally {
       hydratingUidRef.current.delete(signedInUser.uid);
+      setOnboardingPrefsCheckedUid(signedInUser.uid);
     }
   };
 
@@ -5506,17 +5508,21 @@ export default function App() {
     userAllowed: userAlertsAllowed,
   });
 
-  // Auto-open filter-only onboarding once for signed-in non-admin Premium users
+  // Auto-open initial filter onboarding once for signed-in non-admin cliente users (Freemium & Premium)
   useEffect(() => {
     if (!user?.uid || !accountData) return;
     if (isAdmin && !isClientPreview) return;
-    if (!isCurrentUserPremiumForAlerts) return;
-    if (accountData.profile.role !== 'cliente' && !(isClientPreview && accountData.profile.role === 'central')) {
+    if (user.provider !== 'local' && onboardingPrefsCheckedUid !== user.uid) return;
+    if (
+      accountData.profile.role !== 'cliente' &&
+      !(isClientPreview && accountData.profile.role === 'central')
+    ) {
       return;
     }
+    if ((accountData.savedFilters?.length ?? 0) > 0) return;
     if (hasSeenPremiumFiltersOnboarding(user.uid)) return;
     setPremiumOnboardingOpen(true);
-  }, [user?.uid, accountData, isAdmin, isClientPreview, isCurrentUserPremiumForAlerts]);
+  }, [user?.uid, user?.provider, accountData, isAdmin, isClientPreview, onboardingPrefsCheckedUid]);
 
   const handleCreateAlert = (params: {
     name?: string;

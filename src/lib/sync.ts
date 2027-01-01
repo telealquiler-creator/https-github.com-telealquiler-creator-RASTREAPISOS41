@@ -142,6 +142,27 @@ export function countNewListings(
   return added;
 }
 
+function normalizeGoogleSheetsCsvUrlClient(rawUrl: string): string | null {
+  const trimmed = rawUrl.trim();
+  const pubMatch = trimmed.match(
+    /^https:\/\/docs\.google\.com\/spreadsheets\/d\/e\/([A-Za-z0-9_-]+)\/pub(?:html)?(.*)$/
+  );
+  if (pubMatch) {
+    const gidMatch = (pubMatch[2] || '').match(/[?&#]gid=(\d+)/);
+    const gidPart = gidMatch ? `&gid=${gidMatch[1]}` : '';
+    return `https://docs.google.com/spreadsheets/d/e/${pubMatch[1]}/pub?output=csv${gidPart}`;
+  }
+  const sheetMatch = trimmed.match(
+    /^https:\/\/docs\.google\.com\/spreadsheets\/d\/([A-Za-z0-9_-]+)(?:\/[^?#]*)?(.*)$/
+  );
+  if (sheetMatch) {
+    const gidMatch = (sheetMatch[2] || '').match(/[?&#]gid=(\d+)/);
+    const gidPart = gidMatch ? `&gid=${gidMatch[1]}` : '';
+    return `https://docs.google.com/spreadsheets/d/${sheetMatch[1]}/export?format=csv${gidPart}`;
+  }
+  return null;
+}
+
 export async function syncListingsFromUrl(
   url: string,
   currentListings: PropertyListing[]
@@ -157,33 +178,69 @@ export async function syncListingsFromUrl(
     throw new Error('La URL del listado debe empezar por https://');
   }
 
-  const response = await fetch('/api/sync-csv', {
-    method: 'POST',
-    cache: 'no-store',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ url: trimmed }),
-  });
+  let csv = '';
+  let rowHyperlinks: Record<string, string> = {};
+  let fetchedAt = new Date().toISOString();
+  let apiError: Error | null = null;
 
-  const payload = (await response.json()) as {
-    ok?: boolean;
-    csv?: string;
-    rowHyperlinks?: Record<string, string>;
-    fetchedAt?: string;
-    error?: string;
-  };
+  try {
+    const response = await fetch('/api/sync-csv', {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: trimmed }),
+    });
 
-  if (!response.ok || !payload.ok || typeof payload.csv !== 'string') {
-    throw new Error(
-      payload.error || 'No se pudo descargar el listado desde esa URL.'
-    );
+    if (response.ok) {
+      const payload = (await response.json()) as {
+        ok?: boolean;
+        csv?: string;
+        rowHyperlinks?: Record<string, string>;
+        fetchedAt?: string;
+        error?: string;
+      };
+      if (payload.ok && typeof payload.csv === 'string' && payload.csv.trim().length > 0) {
+        csv = payload.csv;
+        rowHyperlinks = payload.rowHyperlinks || {};
+        fetchedAt = payload.fetchedAt || fetchedAt;
+      } else {
+        apiError = new Error(
+          payload.error || 'No se pudo descargar el listado desde esa URL.'
+        );
+      }
+    } else {
+      apiError = new Error(`Error ${response.status} al sincronizar mediante proxy.`);
+    }
+  } catch (err) {
+    apiError =
+      err instanceof Error
+        ? err
+        : new Error('No se pudo conectar con el servicio de sincronización.');
   }
 
-  const fetchedAt = payload.fetchedAt || new Date().toISOString();
-  const parsed = parseRastreaPisosCsv(
-    payload.csv,
-    currentListings,
-    payload.rowHyperlinks || {}
-  );
+  // Fallback: Google Sheets CSV export sends Access-Control-Allow-Origin: *, so
+  // even on static deployments without /api/sync-csv we always pull the live catalog.
+  if (!csv) {
+    const directCsvUrl = normalizeGoogleSheetsCsvUrlClient(trimmed);
+    if (!directCsvUrl) {
+      throw apiError || new Error('No se pudo descargar el listado desde esa URL.');
+    }
+    const directResp = await fetch(directCsvUrl, {
+      method: 'GET',
+      cache: 'no-store',
+      headers: { Accept: 'text/csv, text/plain, */*;q=0.5' },
+    });
+    if (!directResp.ok) {
+      throw (
+        apiError ||
+        new Error(`No se pudo descargar el CSV directo de Google Sheets (${directResp.status}).`)
+      );
+    }
+    csv = await directResp.text();
+    fetchedAt = new Date().toISOString();
+  }
+
+  const parsed = parseRastreaPisosCsv(csv, currentListings, rowHyperlinks);
   const merged = mergeSyncedListings(currentListings, parsed, fetchedAt, {
     removeMissing: true,
   });
